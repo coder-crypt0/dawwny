@@ -1,12 +1,16 @@
-//! A compact factory bank: 72 authored families × 32 tuned variations, plus six signature sounds.
+//! Studio instruments first, followed by the complete original Dawn archive.
 //! Patches are constructed on selection, never stored as thousands of JSON files or audio samples.
+mod audition;
 mod families;
+mod studio;
 use crate::{
     CustomSynth, Effect, EffectSlot, FilterMode, Oscillator, SoundPreset, SynthPatch, Waveform,
 };
+pub use audition::{audition_project, studio_project};
 use families::FAMILIES;
 use serde::Serialize;
 use std::sync::OnceLock;
+pub use studio::starter_preset;
 
 struct Family {
     id: &'static str,
@@ -58,10 +62,16 @@ fn pitch(category: &str) -> u8 {
         _ => 60,
     }
 }
+/// The active factory shelf. Older presets are available by ID and via saved favorites.
+pub fn studio_catalog() -> &'static [SoundInfo] {
+    &sound_catalog()[..studio::ENTRIES.len()]
+}
+
 pub fn sound_catalog() -> &'static [SoundInfo] {
     static CATALOG: OnceLock<Vec<SoundInfo>> = OnceLock::new();
     CATALOG.get_or_init(|| {
-        let mut sounds = Vec::with_capacity(2310);
+        let mut sounds = Vec::with_capacity(2310 + studio::ENTRIES.len());
+        sounds.extend(studio::ENTRIES.iter().map(studio::Entry::info));
         for (preset,category) in crate::sound_presets().into_iter().zip(["Keys","Pad","Bass","Bell","Pluck","Texture"]) {
             sounds.push(SoundInfo{id:preset.id,name:preset.name,family:"Signature".into(),category:category.into(),tags:vec!["signature".into()],description:preset.description,audition_pitch:pitch(category),engine:"Dawn subtractive synth",acoustic:false});
         }
@@ -89,6 +99,9 @@ fn slot(effect: Effect) -> EffectSlot {
     }
 }
 pub fn sound_preset(id: &str) -> Option<SoundPreset> {
+    if id.starts_with("studio.") {
+        return studio::preset(id);
+    }
     if !id.starts_with("factory.") {
         return crate::sound_presets().into_iter().find(|p| p.id == id);
     }
@@ -120,6 +133,10 @@ pub fn sound_preset(id: &str) -> Option<SoundPreset> {
         reverb: 0.0,
         delay: 0.0,
         synth: CustomSynth {
+            model: None,
+            key_tracking: 0.0,
+            velocity_filter: 0.0,
+            strike: 0.0,
             osc1: Oscillator {
                 waveform: f.waves[0],
                 level: 0.58,
@@ -272,7 +289,7 @@ mod tests {
     #[test]
     fn every_factory_sound_is_unique_valid_and_retrievable() {
         assert_eq!(FAMILIES.len(), 72);
-        assert_eq!(sound_catalog().len(), 2310);
+        assert_eq!(sound_catalog().len(), 2310 + studio::ENTRIES.len());
         let mut ids = HashSet::new();
         let mut patches = HashSet::new();
         let mut project = crate::demo_project();

@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) const READY_STATUS: &str = "Ready · Space to play";
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum EditorTab {
     Piano,
@@ -39,6 +41,7 @@ pub struct Studio {
     pub error: bool,
     pub show_agents: bool,
     pub show_library: bool,
+    pub appearance: crate::design::Appearance,
     pub library: crate::library::LibraryState,
     pub preview: Option<AudioEngine>,
     pub show_help: bool,
@@ -61,12 +64,12 @@ pub struct Studio {
 impl Studio {
     pub fn new(path: PathBuf, no_audio: bool) -> anyhow::Result<Self> {
         let store = SessionStore::new(path);
-        let project = store.initialize(&dawwny_core::demo_project())?;
+        let project = store.initialize(&dawwny_core::studio_project())?;
         let (audio, status, error) = if no_audio {
             (None, "Audio disabled for this session".into(), false)
         } else {
             match AudioEngine::new() {
-                Ok(engine) => (Some(engine), "Ready. Press Space to play.".into(), false),
+                Ok(engine) => (Some(engine), READY_STATUS.into(), false),
                 Err(e) => (
                     None,
                     format!("Audio device unavailable: {e}. Editing and export still work."),
@@ -104,6 +107,7 @@ impl Studio {
             error,
             show_agents: false,
             show_library: true,
+            appearance: crate::design::Appearance::default(),
             library,
             preview: None,
             show_help: false,
@@ -139,7 +143,7 @@ impl Studio {
         }
         self.project = draft;
         self.last_edit = Instant::now();
-        self.status = "Editing • autosave pending".into();
+        self.status = "Editing · autosave pending".into();
         self.error = false;
         self.sync_audio();
     }
@@ -164,7 +168,7 @@ impl Studio {
                 self.last_modified = std::fs::metadata(self.store.path())
                     .and_then(|m| m.modified())
                     .ok();
-                self.status = format!("Saved locally • revision {}", self.project.revision);
+                self.status = format!("Saved locally · revision {}", self.project.revision);
                 self.error = false;
                 self.sync_audio();
                 true
@@ -187,12 +191,7 @@ impl Studio {
         self.finish_recording();
         self.playhead = 0.0;
         self.keyboard.held.fill(None);
-        if let Some(preview) = &mut self.preview
-            && let Err(e) = preview.stop()
-        {
-            self.status = format!("Preview stop failed: {e}");
-            self.error = true;
-        }
+        self.stop_preview();
         if let Some(a) = &mut self.audio
             && let Err(e) = a.stop()
         {
@@ -209,12 +208,7 @@ impl Studio {
             .map_or(self.playhead, |a| a.position_beats())
     }
     pub fn toggle_play(&mut self) {
-        if let Some(preview) = &mut self.preview
-            && let Err(e) = preview.stop()
-        {
-            self.status = format!("Preview stop failed: {e}");
-            self.error = true;
-        }
+        self.stop_preview();
         if self.playing() {
             self.finish_recording();
             if let Some(audio) = &mut self.audio {
@@ -332,7 +326,7 @@ impl Studio {
         {
             let imported = path.extension().is_some_and(|x| x == "mid" || x == "midi");
             let result = if imported {
-                dawwny_core::import_midi(&path)
+                dawwny_core::import_studio_midi(&path)
             } else {
                 dawwny_core::load_project(&path)
             };
@@ -462,16 +456,21 @@ impl Studio {
             [207, 119, 151],
         ];
         let i = self.project.tracks.len();
+        let preset = dawwny_core::starter_preset(instrument);
         let track = Track {
             id: dawwny_core::new_id(),
             name: format!("{} {}", crate::views::instrument_name(instrument), i + 1),
             color: colors[i % colors.len()],
-            instrument,
+            instrument: if preset.is_some() {
+                Instrument::Synth
+            } else {
+                instrument
+            },
             gain: 0.65,
             pan: 0.0,
             mute: false,
             solo: false,
-            patch: SynthPatch::default(),
+            patch: preset.map_or_else(SynthPatch::default, |p| p.patch),
             clips: vec![],
         };
         self.edit(|p| p.tracks.push(track));
@@ -621,7 +620,7 @@ impl Studio {
                         self.note_drag = None;
                         self.clamp_selection();
                         self.status = format!(
-                            "External edit received • revision {}",
+                            "External edit received · revision {}",
                             self.project.revision
                         );
                         self.error = false;
@@ -665,6 +664,10 @@ impl Studio {
 }
 
 impl eframe::App for Studio {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.housekeeping(ctx);
         self.sample_housekeeping();
@@ -719,10 +722,18 @@ impl eframe::App for Studio {
             && ctx.input(|i| i.key_pressed(egui::Key::L))
         {
             self.show_library = !self.show_library;
+            if self.show_library && ctx.content_rect().width() < 1300.0 {
+                self.show_agents = false;
+            }
         }
-        if self.preview.as_ref().is_some_and(|p| p.is_playing()) {
-            ctx.request_repaint_after(Duration::from_millis(100));
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F)) {
+            self.show_library = true;
+            if ctx.content_rect().width() < 1300.0 {
+                self.show_agents = false;
+            }
+            self.library.focus_search();
         }
+        self.preview_housekeeping(ctx);
         if !ctx.wants_keyboard_input()
             && !self.keyboard.open
             && ctx.input(|i| i.key_pressed(egui::Key::C))
@@ -768,9 +779,7 @@ impl eframe::App for Studio {
         if self.show_agents {
             self.agent_panel(ctx);
         }
-        if self.show_library {
-            self.library_panel(ctx);
-        }
+        self.library_panel(ctx);
         self.editor(ctx);
         if !self.editor_expanded {
             self.arrangement(ctx);
@@ -782,6 +791,7 @@ impl eframe::App for Studio {
         if self.show_help {
             egui::Window::new("Studio guide").open(&mut self.show_help).resizable(false).show(ctx,|ui|{
                 ui.label("Space — play / pause     Ctrl+S — save     Ctrl+Z / Ctrl+Y — undo / redo");
+                ui.label("L toggles Sounds. Ctrl+F opens search. Preview plays a phrase; double-click to apply.");
                 ui.label("Double-click an empty track lane to create a clip. Drag a clip to move it.");
                 ui.label("Select a clip, then click the piano grid to add a note. Drag notes to move them.");
                 ui.label("Right-click a note to edit its length, velocity, pitch, or delete it. Sound controls edit the selected track.");
@@ -789,7 +799,7 @@ impl eframe::App for Studio {
                 ui.separator();
                 ui.label("Double-click a section above the ruler to select and cycle it. C enables or disables cycle.");
                 ui.label("Use Sections to edit arrangement markers. Samples imports local SF2 instruments.");
-                ui.label("R records Keys or MIDI to a new clip. Piano roll → Notes quantizes and transposes performances.");
+                ui.label("R records Keys or MIDI to a new clip. The Notes menu in Piano roll quantizes and transposes performances.");
                 ui.label("Click / Ctrl+Shift+M toggles the metronome. Right-click Click to set its level. The cue is not exported.");
                 ui.label("Audio recording, automation and VST3 hosting are planned.");
             });

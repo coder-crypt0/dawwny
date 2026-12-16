@@ -35,7 +35,33 @@ async fn mcp_client_edits_the_native_session_and_exports_real_music() -> anyhow:
     let catalog = client
         .call_tool(CallToolRequestParams::new("list_sounds"))
         .await?;
-    assert_eq!(output(&catalog)["total"], 2310);
+    assert_eq!(
+        output(&catalog)["total"],
+        dawwny_core::studio_catalog().len()
+    );
+    assert_eq!(output(&catalog)["sounds"][0]["id"], "studio.felt");
+    let studio = client
+        .call_tool(
+            CallToolRequestParams::new("list_sounds").with_arguments(
+                json!({"query": "studio guitar"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        )
+        .await?;
+    assert!(output(&studio)["total"].as_u64().unwrap() >= 2);
+    let modeled = client
+        .call_tool(
+            CallToolRequestParams::new("get_sound").with_arguments(
+                json!({"preset_id": "studio.nylon"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        )
+        .await?;
+    assert_eq!(output(&modeled)["patch"]["synth"]["model"], "nylon");
     assert_eq!(output(&catalog)["sounds"].as_array().unwrap().len(), 24);
     let sound = client
         .call_tool(

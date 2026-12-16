@@ -16,18 +16,22 @@ Compose, record MIDI performances, quantize notes and cycle song sections in a n
 | --- | --- | --- |
 | Arrangement and draggable MIDI clips | Local stdio MCP connector | Native device playback |
 | Piano roll: add, move, delete notes | Read the project and revision | Keys, pad, bass, lead, drum synthesis |
-| 2,310-sound library: 72 families × 32 variations + 6 signatures | Atomic musical command batches | Dawn dual-oscillator subtractive synthesis |
+| 38 Studio instruments, two-bar previews and favorites | Atomic musical command batches | Dawn resonators, mapped kits, supersaw and optional SF2 |
 | Track mixer, mute, solo, pan | Stale-edit conflict protection | Sample-clock loop transport |
 | Autosave, open, save copy, undo/redo | Automatic UI refresh after agent edits | Streaming 24-bit WAV export |
 | MIDI import/export | MIDI and WAV export tools | No whole-song PCM buffer |
 
-The included **Velvet Dawn** session is an original 16-bar arrangement with six tracks and 383 notes. Its JSON document is under [examples](examples/demo.dawwny.json).
+New sessions start with **Velvet Dawn**: a 16-bar arrangement for felt piano, a pad, finger bass, drums and nylon guitar. Press **Ctrl+F**, search for an instrument, then play its two-bar preview before committing. For sampled instruments, open **Sounds → Samples…** and choose a local SoundFont. Nothing downloads on launch.
+
+The [original demo](examples/demo.dawwny.json) still opens with its original sounds. The new shelf replaces the old variant grid for browsing; saved sessions, favorites and the original 2,310 preset IDs still work. [Studio sounds and examples](docs/sound-library.md).
 
 ## Run locally
 
-Windows x64 is the currently verified platform. The native dependencies also target Linux/macOS, but those builds have not been validated yet.
+The portable release targets Windows x64. Studio has also been built on Linux x64 and tested there with offline rendering, a virtual audio output and an offscreen display. Hardware playback on Linux and macOS builds remain unverified.
 
-**[Download dawwny.exe for Windows](https://github.com/coder-crypt0/dawwny/releases/download/v0.1.0/dawwny.exe)** and double-click it. The portable release is one executable with the studio, stock instruments, effects and MCP connector included. No installer or companion server is needed. Sessions and preferences save under `%LOCALAPPDATA%/dawwny`; moving the EXE does not move or delete your work. Third-party notices are embedded and available from the session menu → **About dawwny & licenses**.
+For the Studio sounds described here, build this branch using the instructions below. A successful Windows push workflow also keeps a seven-day **dawwny-windows-x64** artifact; it is not a new release.
+
+**[Download the earlier v0.1.0 Windows release](https://github.com/coder-crypt0/dawwny/releases/download/v0.1.0/dawwny.exe)** and double-click it. The portable release is one executable with the studio, stock instruments, effects and MCP connector included. No installer or companion server is needed. Sessions and preferences save under `%LOCALAPPDATA%/dawwny`; moving the EXE does not move or delete your work. Third-party notices are embedded and available from the session menu → **About dawwny & licenses**.
 
 ### Build from source
 

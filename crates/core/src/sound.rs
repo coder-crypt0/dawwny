@@ -10,6 +10,8 @@ pub enum Waveform {
     Sine,
     Triangle,
     Saw,
+    /// Seven band-limited saws, with symmetric detuning around a strong centre.
+    Supersaw,
     Pulse,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -44,9 +46,90 @@ impl Default for Oscillator {
         }
     }
 }
+/// Optional resynthesis source for Dawn's first oscillator. No external media required.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceModel {
+    Felt,
+    Upright,
+    Tine,
+    Nylon,
+    Steel,
+    FingerBass,
+    Glass,
+    Reed,
+    Bow,
+    Kit,
+    BrushKit,
+}
+impl VoiceModel {
+    pub const ALL: [Self; 11] = [
+        Self::Felt,
+        Self::Upright,
+        Self::Tine,
+        Self::Nylon,
+        Self::Steel,
+        Self::FingerBass,
+        Self::Glass,
+        Self::Reed,
+        Self::Bow,
+        Self::Kit,
+        Self::BrushKit,
+    ];
+    pub const fn is_kit(self) -> bool {
+        matches!(self, Self::Kit | Self::BrushKit)
+    }
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Felt => "Felt piano",
+            Self::Upright => "Upright piano",
+            Self::Tine => "Electric tine",
+            Self::Nylon => "Nylon string",
+            Self::Steel => "Steel string",
+            Self::FingerBass => "Finger bass",
+            Self::Glass => "Glass mallet",
+            Self::Reed => "Reed",
+            Self::Bow => "Bowed string",
+            Self::Kit => "Drum kit",
+            Self::BrushKit => "Brush kit",
+        }
+    }
+
+    /// General MIDI approximations only; a MIDI file cannot encode this patch.
+    pub(crate) const fn gm_program(self) -> u8 {
+        match self {
+            Self::Felt | Self::Kit => 0,
+            Self::Upright => 1,
+            Self::BrushKit => 40,
+            Self::Tine => 4,
+            Self::Nylon => 24,
+            Self::Steel => 25,
+            Self::FingerBass => 33,
+            Self::Glass => 10,
+            Self::Reed => 71,
+            Self::Bow => 48,
+        }
+    }
+}
+
+fn zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CustomSynth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<VoiceModel>,
+    /// Cutoff tracking: 1 follows each octave above or below middle C.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub key_tracking: f32,
+    /// Octaves of cutoff variation across the velocity range.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub velocity_filter: f32,
+    /// Initial cutoff boost in octaves; 80 ms time constant independent of ADSR.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub strike: f32,
     pub osc1: Oscillator,
     pub osc2: Oscillator,
     pub sub_level: f32,
@@ -66,6 +149,10 @@ pub struct CustomSynth {
 impl Default for CustomSynth {
     fn default() -> Self {
         Self {
+            model: None,
+            key_tracking: 0.0,
+            velocity_filter: 0.0,
+            strike: 0.0,
             osc1: Oscillator::default(),
             osc2: Oscillator {
                 level: 0.35,
@@ -155,6 +242,9 @@ pub(crate) fn validate_sound(p: &SynthPatch) -> Result<()> {
     }
     let s = &p.synth;
     for (v, lo, hi, name) in [
+        (s.key_tracking, 0.0, 1.0, "Key tracking"),
+        (s.velocity_filter, 0.0, 4.0, "Velocity filter"),
+        (s.strike, 0.0, 4.0, "Strike"),
         (s.sub_level, 0.0, 1.0, "Sub level"),
         (s.noise_level, 0.0, 1.0, "Noise level"),
         (s.resonance, 0.0, 0.9, "Resonance"),

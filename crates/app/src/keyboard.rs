@@ -1,4 +1,4 @@
-use crate::design::{ACCENT, MEDIA_RADIUS, SELECTED, SURFACE};
+use crate::design::{MEDIA_RADIUS, palette};
 use crate::studio::Studio;
 use dawwny_audio::{AudioEngine, LiveEvent, MidiPort};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
@@ -110,8 +110,8 @@ impl Studio {
                         self.release_typing();if let Some(a)=&mut self.audio {a.all_notes_off();}
                     }
                 });
-                if self.recording() { ui.colored_label(crate::design::RECORD, "Recording to a new clip · R or Pause finishes · cycle is disabled"); }
-                if let Some(warning) = &self.recording.warning { ui.colored_label(crate::design::ERROR, warning); }
+                if self.recording() { ui.colored_label(palette(ctx).record, "Recording to a new clip · R or Pause finishes · cycle is disabled"); }
+                if let Some(warning) = &self.recording.warning { ui.colored_label(palette(ctx).error, warning); }
                 if self.recording.recovery.is_some() && ui.button("Save recovered take…").clicked() { self.save_recovered_take(); }
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut self.keyboard.octave).range(1..=7).prefix("Octave "));
@@ -134,7 +134,7 @@ impl Studio {
                         match AudioEngine::midi_ports() {Ok(ports)=>{self.keyboard.ports=ports;self.keyboard.error=None;},Err(e)=>self.keyboard.error=Some(e.to_string())}
                     }
                 });
-                if let Some(error)=&self.keyboard.error {ui.colored_label(Color32::LIGHT_RED,error);}
+                if let Some(error)=&self.keyboard.error {ui.colored_label(palette(ctx).error,error);}
                 let base=(self.keyboard.octave+1)*12;
                 let (rect,_)=ui.allocate_exact_size(Vec2::new(560.0,100.0),Sense::hover());
                 let white_width=rect.width()/10.0;
@@ -145,16 +145,16 @@ impl Studio {
                     let r=Rect::from_min_size(rect.min+Vec2::new(i as f32*white_width,0.0),Vec2::new(white_width-2.0,100.0));
                     let pitch=base+offset;
                     let down=self.keyboard.held.contains(&Some(pitch)) || self.keyboard.mouse==Some(pitch);
-                    ui.painter().rect_filled(r,MEDIA_RADIUS,if down {ACCENT}else{Color32::from_rgb(204,209,212)});
+                    ui.painter().rect_filled(r,MEDIA_RADIUS,if down {palette(ctx).accent}else{Color32::from_rgb(204,209,212)});
                     let label=KEYS.iter().find(|(_,n,_)|n==offset).map_or("",|(_,_,label)|*label);
-                    ui.painter().text(r.center_bottom()-Vec2::new(0.0,15.0),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(14.0),Color32::from_gray(35));
+                    ui.painter().text(r.center_bottom()-Vec2::new(0.0,15.0),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(14.0),if down {palette(ctx).bg}else{Color32::from_gray(35)});
                     if pointer.is_some_and(|p|r.contains(p)){mouse_pitch=Some(pitch);}
                 }
                 for (offset,position) in [(1,1),(3,2),(6,4),(8,5),(10,6),(13,8),(15,9)] {
                     let r=Rect::from_min_size(rect.min+Vec2::new(position as f32*white_width-white_width*0.31,0.0),Vec2::new(white_width*0.6,63.0));
                     let pitch=base+offset;
                     let down=self.keyboard.held.contains(&Some(pitch)) || self.keyboard.mouse==Some(pitch);
-                    ui.painter().rect_filled(r,MEDIA_RADIUS,if down {SELECTED}else{SURFACE});
+                    ui.painter().rect_filled(r,MEDIA_RADIUS,if down {Color32::from_rgb(67,103,54)}else{Color32::from_rgb(29,33,38)});
                     let label=KEYS.iter().find(|(_,n,_)|*n==offset).map_or("",|(_,_,label)|*label);
                     ui.painter().text(r.center_bottom()-Vec2::new(0.0,14.0),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(12.0),Color32::WHITE);
                     if pointer.is_some_and(|p|r.contains(p)){mouse_pitch=Some(pitch);}

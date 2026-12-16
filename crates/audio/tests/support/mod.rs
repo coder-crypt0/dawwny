@@ -86,9 +86,10 @@ pub fn bank(path: &Path) {
             b"pdta",
             vec![
                 chunk(b"phdr", phdr),
-                chunk(b"pbag", words(&[0, 0, 1, 0, 2, 0, 3, 0])),
+                chunk(b"pbag", words(&[0, 0, 1, 0, 3, 0, 4, 0])),
                 chunk(b"pmod", vec![0; 10]),
-                chunk(b"pgen", words(&[41, 0, 41, 0, 41, 0, 0, 0])),
+                // Program 24 extends release by three octaves (8x) only for its own zones.
+                chunk(b"pgen", words(&[41, 0, 38, 3600, 41, 0, 41, 0, 0, 0])),
                 chunk(b"inst", inst),
                 chunk(b"ibag", words(&[0, 0, 4, 0, 8, 0])),
                 chunk(b"imod", vec![0; 10]),

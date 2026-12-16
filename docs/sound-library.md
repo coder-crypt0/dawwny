@@ -1,35 +1,46 @@
-# Dawn factory library
+# Studio instruments
 
-The bank contains **2,310 presets**: 72 authored subtractive sound families with 32 tuned variations each, plus six signature sounds. It covers Bass, Lead, Pad, Keys, Pluck, Bell, Organ, Brass, Strings, Motion, Texture, and Percussive. These are synthesized colors; acoustic category names describe musical roles, not sampled acoustic realism.
+Start with the decision that matters for the session: **Dawn** makes sound locally from oscillators and modeled resonances. **Samples…** plays an SF2 bank that you supply. For the sound of a recorded piano, orchestra or acoustic guitar, use the bank. The native models are not recordings.
 
-Each family has its own oscillator combination, tuning, filter, amplitude envelope and sub/noise balance. Eight tonal/articulation treatments combine with four space treatments (Dry, Room, Wide, Echo). Stable preset IDs are part of the API. This is a family-and-variation library, not a claim that 2,310 unrelated instruments were individually auditioned.
+## Play before applying
 
-## Browse and play
+Open **Sounds** with **L** or jump to its search field with **Ctrl+F**. The play triangle auditions a two-bar phrase at 112 BPM, with note lengths, register and velocity chosen for the role. Compare a bass line with another bass line or switch kits without changing the beat. Preview runs separately from the transport and is unavailable while recording.
 
-Open **Sounds** (shortcut **L**). Filter by category and search name, family or tags. Select a result to read its description and preview it. Double-click or choose **Use sound** to apply it to the selected track. Preview plays a separate phrase, stops arrangement playback, and never edits notes or the session. Sound changes preserve track notes and mix settings and participate in autosave/undo.
+Double-click the name or choose **Use sound** to load an instrument. It replaces the selected patch, including its effects, without changing clips, fader or pan. With no track selected in an empty project, the studio creates a track. To play your own notes, press **Ctrl+K**. The Sound editor lets you change the source, filter, envelope and effect rack.
 
-Stars save favorites locally next to the session directory in `.dawwny-library.json`. The result list only draws visible rows. Patches are built when selected; no sampled audio library or thousands of preset JSON files are shipped.
+| Try this | Listen for | Preset ID |
+| --- | --- | --- |
+| Felt piano | Softer hammers and more body at low velocity | `studio.felt` |
+| Parlour upright | Shorter decay and a brighter attack | `studio.upright` |
+| Tine electric | A hard attack gives the tine more bite | `studio.tine` |
+| Nylon fingerstyle / Steel six | Round, woody plucks vs a brighter string | `studio.nylon` / `studio.steel` |
+| Finger bass / Picked bass | Steady fundamental vs a tighter attack | `studio.finger` / `studio.bass-pick` |
+| Pocket kit / Damped kit / Live room kit | Different attacks, tails and room sizes | `studio.kit` / `studio.brushed` / `studio.room-kit` |
+| Sevenfold / Wide arc | A centred supersaw lead and a slower pad | `studio.stack` / `studio.arc` |
+| Low bow / Chamber bow | A close bass line and sustained harmony | `studio.cello` / `studio.bow` |
 
-## Agent access
+All 38 entries are complete voices rather than a cartesian product of the same settings. Audition trims are static and do not change the patch level in a session. Turn the preview down before comparing against an unusually loud third-party bank.
 
-- `list_sounds` accepts optional `query`, `category`, `offset`, and `limit` (default 24, maximum 100). It returns lightweight metadata, total matches and `next_offset`.
-- `get_sound` accepts `preset_id` and returns the complete editable patch.
-- `apply_commands` accepts `apply_sound_preset` with `track_id` and `preset_id`. Use the current project revision.
+## Drum map
 
-Example IDs: `amber_keys`, `factory.soft-sub.00`, `factory.dusk-wash.10`. The numeric suffix is a stable variation ID; names and tags expose its musical character.
+Use General MIDI keys 35–81. On Damped kit, 38 is the compact brush tap and 40 is the longer sweep. Start with 36 for kick, 38 for snare, 39 for clap and 42 for closed hat. Hit 46 for an open hat, then 42 or 44 to choke it. Export writes mapped kits on MIDI channel 10. If a session uses more than one kit, some players apply one kit program to the entire channel. A MIDI file carries performance data and program hints, not the Dawwny patch or effects. Load the JSON project to recover the full sound.
 
-## Audit
+## Existing projects and agents
 
-Run `cargo run --release -p dawwny-audio --example audit_bank --locked` for a 16 kHz smoke audit of every preset, or append `-- --full` for 48 kHz renders through the complete scheduled tail. Reports are local CSV files under `artifacts/`.
+The normal browser and MCP `list_sounds` show Studio instruments only. Existing favorites and all 2,310 old IDs still resolve, including `amber_keys` and `factory.soft-sub.00`. Use `get_sound` to inspect a full patch, then `apply_sound_preset` to load it. Older builds cannot understand new source parameters: keep a separate copy if you need to return to one.
 
-The first 16 kHz pass rendered all 2,310 presets for six seconds each, with a three-second note at the category's audition pitch. All were valid, finite, audible, below the limiter threshold, and distinct under a deterministic waveform hash after quantization to 1e-5. Maximum single-note output peak was 0.126919; minimum whole-excerpt RMS was 0.000435; maximum absolute DC was 0.000029. The RMS includes silence and release and is therefore not a loudness-matching measure.
+[Sound design](sound-design.md) · [Local sample banks](sample-instruments.md) · [MCP commands](mcp.md)
 
-The full 48 kHz pass also passed for all 2,310 presets through each scheduled effect tail: maximum peak 0.121030, minimum whole-render RMS 0.001095, maximum absolute DC 0.000052. It completed in 188.91 seconds on the development machine. These are single-note checks at the documented audit gain, not stress tests of every chord, pitch, or user-edited patch.
+## Reproduce the checks
 
-Automated checks catch silence, unsafe levels, exact audio duplicates and rendering errors. They do not establish pleasantness, mix translation, genre coverage, or subjective similarity. A systematic listening pass and broader musical tests remain necessary before calling the entire bank production-curated.
+Run these commands from the repository root:
 
-## Instrument realism
+```sh
+cargo run --release --locked -p dawwny-audio --example studio_audit
+cargo run --release --locked -p dawwny-audio --example probe_studio
+cargo run --release --locked -p dawwny-audio --example audit_bank -- --full --studio
+```
 
-The current factory bank uses Dawn subtractive synthesis. The browser identifies this engine and marks each entry as a synth sound; the agent catalog exposes `engine` and `acoustic: false`. Category names such as Keys, Brass, or Strings describe arrangement roles. Some misleading acoustic names have been replaced while stable preset IDs remain unchanged.
+The first command writes the actual two-bar previews, the editable starter, MIDI, a full mix and four matched-note before/after pairs to `artifacts/studio/`. For the same starter with sampled voices, append `-- --soundfont sample-banks/GeneralUser-GS.sf2`. That project stores the local path, not the sample data.
 
-A realistic acoustic library requires actual multi-sampled instruments or dedicated physical models, including velocity layers, articulations, release behavior and proper sample mapping. More oscillator/filter variations alone cannot deliver sampled piano, guitar, or orchestral realism. Native sample-instrument import is the next sound-engine milestone; the present bank is not advertised as a professionally auditioned acoustic collection.
+The second command checks three touch levels at three registers per pitched voice and all 47 drum keys in each kit, plus four-note groups. The third checks finite samples, headroom, DC, audibility and distinct quantized outputs over the full release tail. Omit `--studio` to include the compatibility archive. These checks catch technical faults; they do not measure how natural a performance sounds.

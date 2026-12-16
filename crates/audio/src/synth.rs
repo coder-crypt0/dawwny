@@ -1,5 +1,6 @@
 //! Dawn: two band-limited oscillators, sub/noise, and a modulated TPT filter.
-use dawwny_core::{CustomSynth, FilterMode, Oscillator, Waveform};
+use crate::modeled::ModeledVoice;
+use dawwny_core::{CustomSynth, FilterMode, Oscillator, VoiceModel, Waveform};
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +28,9 @@ pub(crate) struct CompiledSynth {
     rate: f32,
 }
 impl CompiledSynth {
+    pub(crate) fn is_kit(&self) -> bool {
+        self.settings.model.is_some_and(VoiceModel::is_kit)
+    }
     pub(crate) fn new(s: &CustomSynth, cutoff: f32, rate: u32) -> Self {
         Self {
             oscillators: [s.osc1.into(), s.osc2.into()],
@@ -38,7 +42,9 @@ impl CompiledSynth {
 }
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SynthVoice {
+    modeled: ModeledVoice,
     phases: [f32; 2],
+    unison: [[f32; 6]; 2],
     sub_phase: f32,
     lfo_phase: f32,
     random: u32,
@@ -50,7 +56,12 @@ pub(crate) struct SynthVoice {
 impl Default for SynthVoice {
     fn default() -> Self {
         Self {
+            modeled: ModeledVoice::default(),
             phases: [0.0, 0.17],
+            unison: [
+                [0.16, 0.77, 0.36, 0.95, 0.08, 0.51],
+                [0.29, 0.87, 0.64, 0.10, 0.43, 0.23],
+            ],
             sub_phase: 0.0,
             lfo_phase: 0.0,
             random: 0x6d2b79f5,
@@ -79,7 +90,7 @@ fn oscillator(wave: Waveform, phase: f32, dt: f32, width: f32) -> f32 {
     }
     match wave {
         Waveform::Sine => (TAU * phase).sin(),
-        Waveform::Saw => 2.0 * phase - 1.0 - poly_blep(phase, dt),
+        Waveform::Saw | Waveform::Supersaw => 2.0 * phase - 1.0 - poly_blep(phase, dt),
         Waveform::Pulse => {
             let width = width.clamp(dt, 1.0 - dt);
             (if phase < width { 1.0 } else { -1.0 }) + poly_blep(phase, dt)
@@ -101,11 +112,34 @@ fn oscillator(wave: Waveform, phase: f32, dt: f32, width: f32) -> f32 {
         }
     }
 }
+// Each pair is centred in log frequency (±4.1, ±8.3 and ±14 cents).
+// The undetuned source stays louder than any side voice even when folded to mono.
+fn supersaw(centre: f32, sides: &mut [f32; 6], dt: f32) -> f32 {
+    const RATIOS: [f32; 6] = [
+        0.9976345, 1.0023711, 0.9952172, 1.0048058, 0.9919459, 1.0081195,
+    ];
+    let mut sum = 0.51 * oscillator(Waveform::Saw, centre, dt, 0.5);
+    for (side, ratio) in sides.iter_mut().zip(RATIOS) {
+        let step = dt * ratio;
+        sum += 0.165 * oscillator(Waveform::Saw, *side, step, 0.5);
+        *side = (*side + step).fract();
+    }
+    sum
+}
+
 fn clean(v: f32) -> f32 {
     if v.abs() < 1e-20 { 0.0 } else { v }
 }
 impl SynthVoice {
-    pub(crate) fn sample(&mut self, c: &CompiledSynth, frequency: f32, envelope: f32) -> f32 {
+    pub(crate) fn sample(
+        &mut self,
+        c: &CompiledSynth,
+        frequency: f32,
+        envelope: f32,
+        velocity: f32,
+        age: u64,
+        seed: u32,
+    ) -> f32 {
         let s = &c.settings;
         let lfo = (TAU * self.lfo_phase).sin();
         self.lfo_phase = (self.lfo_phase + s.lfo_rate / c.rate).fract();
@@ -116,17 +150,47 @@ impl SynthVoice {
             } else {
                 2.0_f32.powf(lfo * s.lfo_pitch / 12.0)
             };
-            let cutoff = (c.cutoff * 2.0_f32.powf(s.filter_env * envelope + s.lfo_filter * lfo))
-                .clamp(20.0, c.rate * 0.45);
+            let mut octaves = s.filter_env * envelope + s.lfo_filter * lfo;
+            if s.key_tracking > 0.0 {
+                octaves += s.key_tracking * (frequency.max(1.0) / 261.625_58).log2();
+            }
+            if s.velocity_filter > 0.0 {
+                octaves += s.velocity_filter * (velocity - 0.75);
+            }
+            if s.strike > 0.0 && age < c.rate as u64 {
+                octaves += s.strike * (-(age as f32) / (0.08 * c.rate)).exp();
+            }
+            let cutoff = (c.cutoff * 2.0_f32.powf(octaves)).clamp(20.0, c.rate * 0.45);
             self.g = (PI * cutoff / c.rate).tan();
         }
         self.control_tick = (self.control_tick + 1) & 7;
         let dt = frequency * self.pitch_ratio / c.rate;
         let mut input = 0.0;
-        for (phase, osc) in self.phases.iter_mut().zip(c.oscillators) {
+        for (i, (phase, osc)) in self.phases.iter_mut().zip(c.oscillators).enumerate() {
             let step = dt * osc.ratio;
             if osc.level > 0.0 {
-                input += oscillator(osc.waveform, *phase, step, osc.width) * osc.level;
+                let source = if i == 0
+                    && let Some(model) = s.model
+                {
+                    self.modeled.sample(
+                        model,
+                        // For a mapped kit, pitch chooses the drum, not its tuning.
+                        if model.is_kit() {
+                            frequency
+                        } else {
+                            frequency * self.pitch_ratio * osc.ratio
+                        },
+                        velocity,
+                        age,
+                        c.rate,
+                        seed,
+                    )
+                } else if osc.waveform == Waveform::Supersaw {
+                    supersaw(*phase, &mut self.unison[i], step)
+                } else {
+                    oscillator(osc.waveform, *phase, step, osc.width)
+                };
+                input += source * osc.level;
             }
             *phase = (*phase + step).fract();
         }
@@ -177,7 +241,7 @@ mod tests {
                 let mut last = 0.0;
                 let mut crossings: i32 = 0;
                 for i in 0..rate {
-                    let x = v.sample(&c, 220.0, 1.0);
+                    let x = v.sample(&c, 220.0, 1.0, 0.75, i.into(), 0);
                     if i > rate / 4 && last <= 0.0 && x > 0.0 {
                         crossings += 1;
                     }
@@ -202,7 +266,7 @@ mod tests {
         let c = CompiledSynth::new(&s, 8000.0, 48000);
         assert!(
             (0..512)
-                .map(|_| v.sample(&c, 440.0, 1.0).abs())
+                .map(|_| v.sample(&c, 440.0, 1.0, 0.75, 0, 0).abs())
                 .sum::<f32>()
                 > 1.0
         );
@@ -214,7 +278,7 @@ mod tests {
             let c = CompiledSynth::new(&s, 20000.0, rate);
             let mut v = SynthVoice::default();
             for _ in 0..rate {
-                let x = v.sample(&c, 12000.0, 1.0);
+                let x = v.sample(&c, 12000.0, 1.0, 0.75, 0, 0);
                 assert!(x.is_finite() && x.abs() < 8.0);
             }
         }

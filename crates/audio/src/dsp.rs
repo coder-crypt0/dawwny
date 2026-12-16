@@ -270,6 +270,7 @@ struct Voice {
     key_down: bool,
     sample_lane: u8,
     sample_released: bool,
+    choke_frames: u32,
 }
 fn envelope(age: f32, c: &Channel) -> f32 {
     if age < c.attack {
@@ -294,11 +295,24 @@ impl Voice {
         }
         let seconds = age / rate;
         if c.instrument == Instrument::Synth {
-            let output = self
-                .synth
-                .sample(&c.synth, self.increment * rate / TAU, env);
+            let output = self.synth.sample(
+                &c.synth,
+                self.increment * rate / TAU,
+                env,
+                self.velocity,
+                self.age,
+                self.random,
+            );
             self.age += 1;
-            return output * env * self.velocity;
+            let mut signal = output * env * self.velocity;
+            if self.choke_frames > 0 {
+                signal *= self.choke_frames as f32 / (rate * 0.006).round();
+                self.choke_frames -= 1;
+                if self.choke_frames == 0 {
+                    self.active = false;
+                }
+            }
+            return signal;
         }
         let signal = match c.instrument {
             Instrument::Synth | Instrument::Sampler => {
@@ -423,7 +437,8 @@ impl Effects {
 
 pub struct Renderer {
     plan: RenderPlan,
-    voices: [Voice; VOICE_LIMIT],
+    // Reserve the fixed pool once, outside the callback. Resonators never live on its stack.
+    voices: Box<[Voice]>,
     effects: Vec<Effects>,
     samplers: Vec<Option<Sampler>>,
     cursor: usize,
@@ -431,6 +446,7 @@ pub struct Renderer {
     stolen: u64,
     mix: MixSnapshot,
     sustain: [bool; 17],
+    live_strike: u32,
     fade_age: u32,
     smoothing: f32,
 }
@@ -447,13 +463,14 @@ impl Renderer {
         Self {
             plan,
             samplers,
-            voices: [Voice::default(); VOICE_LIMIT],
+            voices: vec![Voice::default(); VOICE_LIMIT].into_boxed_slice(),
             effects,
             cursor: 0,
             frame: 0,
             stolen: 0,
             mix,
             sustain: [false; 17],
+            live_strike: 0,
             fade_age: 0,
             smoothing,
         }
@@ -555,6 +572,23 @@ impl Renderer {
             })
     }
     fn start_voice(&mut self, mut voice: Voice) {
+        // Closing the pedal physically damps a ringing open hat. Keep the
+        // short tail in this lane only, even when two kits play together.
+        if matches!(voice.pitch, 42 | 44)
+            && self.plan.tracks[voice.track].instrument == Instrument::Synth
+            && self.plan.tracks[voice.track].synth.is_kit()
+        {
+            let fade = (self.plan.sample_rate as f32 * 0.006).round() as u32;
+            for open in self.voices.iter_mut().filter(|v| {
+                v.active && v.track == voice.track && v.pitch == 46 && v.choke_frames == 0
+            }) {
+                if voice.age >= fade as u64 {
+                    open.active = false;
+                } else {
+                    open.choke_frames = fade - voice.age as u32;
+                }
+            }
+        }
         let index = self.voice_slot();
         let old = self.voices[index];
         if old.active
@@ -632,6 +666,9 @@ impl Renderer {
                 && !self.plan.tracks.is_empty() =>
             {
                 self.live_event(LiveEvent::NoteOff { channel, pitch });
+                if self.plan.tracks[0].instrument == Instrument::Synth {
+                    self.live_strike = self.live_strike.wrapping_add(1);
+                }
                 self.start_voice(Voice {
                     active: true,
                     live: true,
@@ -642,7 +679,9 @@ impl Renderer {
                     velocity,
                     increment: TAU * 440.0 * 2.0_f32.powf((pitch as f32 - 69.0) / 12.0)
                         / self.plan.sample_rate as f32,
-                    random: 0x1234567u32.wrapping_add(pitch as u32 * 73),
+                    random: 0x1234567u32
+                        .wrapping_add(pitch as u32 * 73)
+                        .wrapping_add(self.live_strike.wrapping_mul(0x9e3779b9)),
                     ..Default::default()
                 });
             }
@@ -726,7 +765,12 @@ impl Renderer {
                         sampler.off(voice.sample_lane, voice.pitch);
                         voice.sample_released = true;
                     }
-                    if voice.age >= voice.gate.saturating_add(c.release as u64) {
+                    // RustySynth renders its own tails after note-off. Do not
+                    // reserve an arrangement event for each ringing sample.
+                    // Live monitoring still needs its wake-up window.
+                    if voice.sample_released
+                        && (!voice.live || voice.age >= voice.gate.saturating_add(c.release as u64))
+                    {
                         voice.active = false;
                     }
                     voice.age = voice.age.saturating_add(1);
@@ -771,13 +815,37 @@ pub fn render_wav(project: &Project, path: &Path, sample_rate: u32) -> Result<Re
         },
     )?;
     let mut peak = 0.0f32;
-    let frames = renderer.total_frames();
-    for _ in 0..frames {
-        for sample in renderer.next_frame() {
+    // The longest region in a sampler program might never be played. Defer
+    // writing only truly zero 24-bit stereo frames beyond the arrangement.
+    // Delayed echoes flush the pending gap, so no quiet notes or FX are lost.
+    let sampled = project
+        .tracks
+        .iter()
+        .any(|t| t.instrument == Instrument::Sampler);
+    let mut pending = 0_u64;
+    let total = renderer.total_frames();
+    for i in 0..total {
+        let frame = renderer.next_frame().map(|sample| {
             peak = peak.max(sample.abs());
-            writer.write_sample((sample * 8_388_607.0).round() as i32)?;
+            (sample * 8_388_607.0).round() as i32
+        });
+        if sampled && i >= renderer.song_frames() && frame == [0, 0] {
+            pending += 1;
+            continue;
+        }
+        for _ in 0..pending * 2 {
+            writer.write_sample(0_i32)?;
+        }
+        pending = 0;
+        for value in frame {
+            writer.write_sample(value)?;
         }
     }
+    let padding = pending.min(u64::from(sample_rate) / 20);
+    for _ in 0..padding * 2 {
+        writer.write_sample(0_i32)?;
+    }
+    let frames = total - pending + padding;
     writer.finalize()?;
     Ok(RenderStats {
         frames,

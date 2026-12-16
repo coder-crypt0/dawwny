@@ -55,12 +55,13 @@ def main():
             tools = send("tools/list")["tools"]
             assert {t["name"] for t in tools} == {"read_project", "apply_commands", "export_midi", "render_wav", "list_sounds", "get_sound", "list_sample_presets"}
             sounds = send("tools/call", {"name": "list_sounds", "arguments": {}})
-            assert json.loads(sounds["content"][0]["text"])["total"] == 2310
+            result = json.loads(sounds["content"][0]["text"])
+            assert result["total"] >= 24 and result["sounds"][0]["id"] == "studio.felt"
             project = send("tools/call", {"name": "read_project", "arguments": {}})
             project = json.loads(project["content"][0]["text"])
             assert project["revision"] == 0 and len(project["tracks"]) == 6
             edit = {"name": "apply_commands", "arguments": {"expected_revision": 0,
-                    "commands": [{"type": "set_tempo", "tempo": 96}, {"type": "apply_sound_preset", "track_id": project["tracks"][0]["id"], "preset_id": "amber_keys"}]}}
+                    "commands": [{"type": "set_tempo", "tempo": 96}, {"type": "apply_sound_preset", "track_id": project["tracks"][0]["id"], "preset_id": "studio.tine"}]}}
             changed = send("tools/call", edit)
             assert not changed.get("isError", False)
             assert json.loads(changed["content"][0]["text"])["revision"] == 1

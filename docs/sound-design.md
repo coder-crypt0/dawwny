@@ -1,10 +1,14 @@
 # Dawn synth and stock effects
 
-Dawn is a native subtractive synthesizer shared by the studio and MCP. Select **Dawn synth** in Sound, or load a sound preset. No model, plugin installation, or sample download is required.
+Dawn combines subtractive synthesis and modeled instruments. Open **Sound** to edit a Studio preset or build a voice. There is no external plug-in or sample dependency for these instruments.
 
 ## Design a sound
 
-Two oscillators offer sine, triangle, saw, and pulse waves with independent level, semitone tuning, fine detune, and pulse width. A sine sub oscillator and deterministic noise source add weight and texture. The amplitude envelope shapes attack, decay, sustain, and release. A resonant low-pass, high-pass, or band-pass filter uses the same envelope for cutoff motion. A per-voice sine LFO modulates pitch and cutoff.
+Source 01 can use a modeled piano, tine, plucked string, bass, mallet, reed, bowed string or mapped drum kit. Damped partials decay separately. Strike position, high-frequency damping and exciter level vary with touch. A mapped kit treats pitch as a drum selector. One short pedal fade chokes a ringing open hat without affecting other tracks.
+
+Both oscillators offer sine, triangle, saw, supersaw and pulse. The supersaw keeps an undetuned centre with three quieter, symmetric pairs at ±4.1, ±8.3 and ±14 cents. Stereo widening is a separate rack choice. **Sevenfold** and **Wide arc** illustrate the same source with a different envelope, filter and space.
+
+The amplitude envelope sets attack, decay, sustain and release. Key tracking moves the cutoff with pitch relative to middle C. Velocity filter controls how strongly a firmer attack opens it. Strike adds a separate, brief cutoff boost. All three default to zero on old patches. A per-voice sine LFO modulates pitch and cutoff.
 
 Saw and pulse discontinuities use PolyBLEP corrections. Triangle uses a truncated odd-harmonic series below Nyquist. Oscillators above the supported Nyquist margin are suppressed; this avoids folding ultrasonic fundamentals back into the audible range. The filter uses a topology-preserving state-variable design. Modulation coefficients update every eight samples. This is a compact subtractive engine, not a sample-based acoustic instrument collection or a wavetable/FM engine.
 

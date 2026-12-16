@@ -1,6 +1,8 @@
 # Native sample instruments
 
-Use **Sounds → Sample instruments → Import SoundFont** to open a local SF2 bank. Search its actual preset names and double-click a preset, or choose **Use on track**. This preserves MIDI notes, mixer settings and effects. **Keys / Ctrl+K** plays the selected instrument from the computer keyboard, on-screen keys or a connected MIDI controller. Import runs on a worker; sample processing uses native RustySynth with no browser runtime.
+Open **Sounds → Samples… → Import SoundFont…**. Choose a local SF2 bank, search its preset names and click **Preview** to hear the selected program. Choose **Use sample** to apply it to a track, or **Add track** in an empty session. Existing MIDI notes, mixer settings and effects are retained. **Ctrl+K** opens musical typing. The bank loads on a worker; RustySynth handles playback.
+
+When starting in a directory containing **sample-banks/GeneralUser-GS.sf2**, choose **Open GeneralUser GS** instead of navigating to the file. The shortcuts jump to piano, nylon guitar, finger bass, strings and standard drums if those presets are present. A compatible bank also offers **Open sampled demo**, a fresh copy of the same six-part performance as the Studio starter. The rendered sound and available articulations depend on the bank.
 
 For a compact bank covering piano, orchestral instruments, guitars and percussion, install the optional [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins:
 
@@ -27,7 +29,7 @@ Missing files and unknown presets are rejected before an agent transaction is sa
 - The arrangement keeps its 128 note-event slots. SF2 sample-layer polyphony is at most 64 per track and 512 across arrangement samplers; the live monitor has a separate bounded sampler. Sample rates are 16–192 kHz.
 - SF2 notes use their bank's sample mapping, velocity zones, envelopes and filter. Dawwny's stereo effects remain available. Dawn oscillator and envelope controls do not rewrite an SF2 instrument.
 - Unsupported: SF3 compressed banks, ROM banks, custom SF2 modulators, SFZ, articulation switching, streaming large sample libraries and VST instruments. Sound quality depends on the imported bank. General MIDI coverage does not imply premium orchestral articulation depth.
-- Seeking retriggers held sample notes with their remaining gate. It does not reconstruct past sample phase or effects. Release estimates and rack tails are bounded; bank release estimates cap at 30 seconds.
+- Seeking retriggers held sample notes with their remaining gate. It does not reconstruct past sample phase or effects. Releases are bounded per program (30 seconds maximum), not across unrelated sounds in the file. A sampled WAV export preserves the entire arrangement and every nonzero 24-bit frame. It removes only excess digital silence at the end and retains up to 50 ms of padding.
 - Projects keep absolute bank paths. Relocate a moved bank by importing it again and selecting its preset; share the bank separately in accordance with its license.
 
 The synthetic test bank is generated during tests and is never presented as an acoustic library. Tests cover velocity zones, gates, same-pitch overlaps, sustain, panic, seek, sharing, malformed containers and zero allocation/free on sample playback.

@@ -52,7 +52,7 @@ impl Studio {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new("Double-click a section above the ruler to cycle it.")
-                        .color(MUTED),
+                        .color(palette(ctx).muted),
                 );
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical()
@@ -60,7 +60,7 @@ impl Studio {
                     .show(ui, |ui| {
                         for (index, section) in sections.iter_mut().enumerate() {
                             egui::Frame::new()
-                                .fill(BG)
+                                .fill(palette(ctx).bg)
                                 .corner_radius(SURFACE_RADIUS)
                                 .inner_margin(12)
                                 .show(ui, |ui| {

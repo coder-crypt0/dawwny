@@ -36,7 +36,7 @@ Choose a new version for subsequent releases; published assets are not silently 
 
 ## Scope of v0.1
 
-This is a MIDI composition prototype with stock synthesis, SF2 import, MIDI recording, arrangement/piano-roll editing, section cycling, live mixing, stock effects and MIDI/WAV export. Audio recording/tracks, automation, native VST hosting and remote access remain future work. Installed acoustic sample banks determine acoustic realism; the 2,310 factory entries are synth variations. Physical MIDI-controller behavior still needs hardware validation.
+The published v0.1.0 is a MIDI composition prototype with the original synth variations. Source builds of this branch use the Studio shelf. On branch pushes, the Windows job archives only the packaged executable as **dawwny-windows-x64** for seven days after tests, lint and MCP smoke checks. A workflow artifact does not publish or replace a release.
 
 ## v0.1.0 verified artifact
 

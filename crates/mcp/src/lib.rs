@@ -86,7 +86,7 @@ impl DawwnyMcp {
 #[tool_router(server_handler)]
 impl DawwnyMcp {
     #[tool(
-        description = "Search and page through 2310 Dawn presets across 12 categories. Returns lightweight metadata, not every patch. Use get_sound for complete settings, then apply_sound_preset to load one on a track. Search terms match name, category, family and tags. Returns total matches and next_offset; maximum page size 100."
+        description = "Search the Studio instruments by musical role. Existing signature and factory preset IDs remain loadable by ID. Returns lightweight metadata, not every patch. Use get_sound for complete settings, then apply_sound_preset to load one on a track. Search terms match name, category, family and tags. Returns total matches and next_offset; maximum page size 100."
     )]
     async fn list_sounds(
         &self,
@@ -104,7 +104,7 @@ impl DawwnyMcp {
         }
         let offset = args.offset.unwrap_or(0);
         let terms: Vec<_> = query.split_whitespace().collect();
-        let matches: Vec<_> = dawwny_core::sound_catalog()
+        let matches: Vec<_> = dawwny_core::studio_catalog()
             .iter()
             .filter(|s| {
                 if !category.is_empty() && !s.category.eq_ignore_ascii_case(&category) {
@@ -254,7 +254,7 @@ pub fn build_server(project: PathBuf, export_dir: PathBuf) -> DawwnyMcp {
 /// Shared entry point for the studio's --mcp mode and the developer server binary.
 pub fn serve_stdio(project: PathBuf, export_dir: PathBuf) -> anyhow::Result<()> {
     use rmcp::{ServiceExt, transport::stdio};
-    SessionStore::new(project.clone()).initialize(&dawwny_core::demo_project())?;
+    SessionStore::new(project.clone()).initialize(&dawwny_core::studio_project())?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?

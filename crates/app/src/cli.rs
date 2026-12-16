@@ -6,6 +6,7 @@ pub struct StudioOptions {
     pub no_audio: bool,
     pub view: EditorTab,
     pub expanded: bool,
+    pub theme: Option<eframe::egui::ThemePreference>,
     pub soundfont: Option<PathBuf>,
 }
 
@@ -22,6 +23,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<Launch>
     let mut no_audio = false;
     let mut view = EditorTab::Piano;
     let mut expanded = false;
+    let mut theme = None;
     let mut soundfont = None;
     let mut studio_options = false;
     let mut args = args.into_iter();
@@ -53,6 +55,15 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<Launch>
             }
             Some("--expanded") => {
                 expanded = true;
+                studio_options = true;
+            }
+            Some("--theme") => {
+                theme = Some(match args.next().as_deref().and_then(|v| v.to_str()) {
+                    Some("system") => eframe::egui::ThemePreference::System,
+                    Some("light") => eframe::egui::ThemePreference::Light,
+                    Some("dark") => eframe::egui::ThemePreference::Dark,
+                    _ => anyhow::bail!("--theme must be system, light, or dark"),
+                });
                 studio_options = true;
             }
             Some("--view") => {
@@ -89,6 +100,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<Launch>
             no_audio,
             view,
             expanded,
+            theme,
             soundfont,
         }))
     }
@@ -123,6 +135,8 @@ mod tests {
     fn invalid_modes_and_missing_values_fail() {
         for values in [
             vec!["--mcp", "--no-audio"],
+            vec!["--mcp", "--theme", "light"],
+            vec!["--theme", "unknown"],
             vec!["--mcp", "--view", "mixer"],
             vec!["--export-dir", "exports"],
             vec!["--project"],

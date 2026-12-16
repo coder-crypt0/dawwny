@@ -34,13 +34,19 @@ fn run(args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
         cli::Launch::Mcp { project, exports } => return dawwny_mcp::serve_stdio(project, exports),
         cli::Launch::Help => {
             println!(
-                "dawwny [--project FILE] [--no-audio] [--view piano|sound|mixer] [--expanded] [--soundfont FILE]\ndawwny --mcp [--project FILE] [--export-dir DIRECTORY]\nOne native executable for the studio and local stdio MCP. Default data: the user's application data directory."
+                "dawwny [--project FILE] [--no-audio] [--view piano|sound|mixer] [--expanded] [--theme system|light|dark] [--soundfont FILE]\ndawwny --mcp [--project FILE] [--export-dir DIRECTORY]\nOne native executable for the studio and local stdio MCP. Default data: the user's application data directory."
             );
             return Ok(());
         }
         cli::Launch::Studio(options) => options,
     };
     let mut studio = studio::Studio::new(options.project, options.no_audio)?;
+    if let Ok(directory) = dawwny_core::default_data_directory() {
+        studio.appearance = design::Appearance::load(&directory.join("appearance.json"));
+    }
+    if let Some(theme) = options.theme {
+        studio.appearance.theme = theme;
+    }
     studio.tab = options.view;
     studio.editor_expanded = options.expanded;
     if let Some(file) = options.soundfont {
@@ -63,6 +69,7 @@ fn run(args: Vec<std::ffi::OsString>) -> anyhow::Result<()> {
         options,
         Box::new(|cc| {
             views::theme(&cc.egui_ctx);
+            studio.appearance.apply(&cc.egui_ctx);
             Ok(Box::new(studio))
         }),
     )

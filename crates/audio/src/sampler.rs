@@ -1,6 +1,6 @@
 //! Native SF2 loading and bounded sample playback. All I/O happens before playback.
 use anyhow::{Context, Result, ensure};
-use dawwny_core::SampleInstrument;
+use dawwny_core::{Instrument, Project, SampleInstrument, studio_project, validate};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use std::{
     collections::HashMap,
@@ -26,9 +26,46 @@ pub struct SampleBank {
     pub name: String,
     pub presets: Vec<SamplePreset>,
     pub storage_bytes: usize,
-    release: f32,
+    release_by_program: HashMap<(u16, u8), f32>,
     font: Arc<SoundFont>,
 }
+/// Revoice the starter performance with an explicitly opened General MIDI
+/// bank. Never modify a user session, guess a missing slot or fall back silently.
+pub fn sampled_studio_project(bank: &SampleBank) -> Result<Project> {
+    let mut project = studio_project();
+    project.name = "Velvet Dawn · Sampled".into();
+    project.master_gain = 0.94;
+    let file = bank
+        .file
+        .to_str()
+        .context("The sample bank path is not valid UTF-8")?;
+    for (track, (number, program, name, gain)) in project.tracks.iter_mut().zip([
+        (0, 0, "Grand piano", 0.86),
+        (0, 48, "String ensemble", 0.26),
+        (0, 33, "Finger bass", 0.92),
+        (128, 0, "Standard kit", 0.76),
+        (128, 0, "Hi-hats", 0.56),
+        (0, 24, "Nylon guitar", 0.82),
+    ]) {
+        ensure!(
+            bank.presets
+                .iter()
+                .any(|p| p.bank == number && p.program == program),
+            "Sampled demo requires bank {number} program {program} ({name})"
+        );
+        track.name = name.into();
+        track.gain = gain;
+        track.instrument = Instrument::Sampler;
+        track.patch.sample = Some(SampleInstrument {
+            file: file.to_owned(),
+            bank: number,
+            program,
+        });
+    }
+    validate(&project)?;
+    Ok(project)
+}
+
 struct CacheEntry {
     file: PathBuf,
     modified: Option<SystemTime>,
@@ -96,25 +133,42 @@ pub fn load_sample_bank(path: &Path) -> Result<Arc<SampleBank>> {
         .collect();
     presets.sort_by_key(|p| (p.bank, p.program));
     ensure!(!presets.is_empty(), "SF2 contains no playable presets");
-    let release = font
+    // Timecents add along a region pair: instrument seconds times the
+    // preset's multiplier. Never combine unrelated maxima from the whole
+    // bank: one slow synth pad should not add 30 seconds to every piano hit.
+    // Compute each instrument maximum once, on the control thread.
+    let instrument_release: Vec<_> = font
         .get_instruments()
         .iter()
-        .flat_map(|i| i.get_regions())
-        .map(|r| r.get_release_volume_envelope())
-        .fold(0.05_f32, f32::max);
-    let factor = font
-        .get_presets()
-        .iter()
-        .flat_map(|p| p.get_regions())
-        .map(|r| r.get_release_volume_envelope())
-        .fold(1.0_f32, f32::max);
-    let release = (release * factor + 0.05).clamp(0.05, 30.0);
+        .map(|instrument| {
+            instrument
+                .get_regions()
+                .iter()
+                .map(|r| r.get_release_volume_envelope())
+                .fold(0.0_f32, f32::max)
+        })
+        .collect();
+    let mut release_by_program = HashMap::with_capacity(presets.len());
+    for preset in font.get_presets() {
+        let mut release = 0.01_f32;
+        for zone in preset.get_regions() {
+            let base = instrument_release
+                .get(zone.get_instrument_id())
+                .context("Invalid instrument region in SF2 preset")?;
+            release = release.max(base * zone.get_release_volume_envelope());
+        }
+        let id = (
+            preset.get_bank_number() as u16,
+            preset.get_patch_number() as u8,
+        );
+        release_by_program.insert(id, (release + 0.05).clamp(0.05, 30.0));
+    }
     let bank = Arc::new(SampleBank {
         file: file.clone(),
         name: font.get_info().get_bank_name().to_owned(),
         presets,
         storage_bytes: estimate,
-        release,
+        release_by_program,
         font,
     });
     cache.push(CacheEntry {
@@ -332,7 +386,7 @@ impl Sampler {
         self.synth.note_off(channel as i32, pitch as i32);
     }
     pub fn release_seconds(&self) -> f32 {
-        self.bank.release
+        self.bank.release_by_program[&(self.config.bank, self.config.program)]
     }
     pub fn clear(&mut self) {
         self.synth.reset();

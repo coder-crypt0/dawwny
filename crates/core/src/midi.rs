@@ -34,6 +34,8 @@ pub fn export_midi(project: &Project, path: &Path) -> Result<()> {
     let mut melodic = 0;
     for track in &project.tracks {
         let channel = if track.instrument == Instrument::Drums
+            || (track.instrument == Instrument::Synth
+                && track.patch.synth.model.is_some_and(VoiceModel::is_kit))
             || (track.instrument == Instrument::Sampler
                 && track.patch.sample.as_ref().is_some_and(|s| s.bank == 128))
         {
@@ -50,7 +52,7 @@ pub fn export_midi(project: &Project, path: &Path) -> Result<()> {
             Instrument::Bass => 38,
             Instrument::Lead => 81,
             Instrument::Drums => 0,
-            Instrument::Synth => 81,
+            Instrument::Synth => track.patch.synth.model.map_or(81, VoiceModel::gm_program),
             Instrument::Sampler => track.patch.sample.as_ref().map_or(0, |s| s.program),
         };
         let mut events = vec![];
@@ -146,6 +148,54 @@ pub fn export_midi(project: &Project, path: &Path) -> Result<()> {
 }
 
 pub fn import_midi(path: &Path) -> Result<Project> {
+    import(path, false)
+}
+
+/// Voice newly imported General MIDI files with a playable local approximation.
+/// Does not reinterpret saved projects or change the older import_midi API.
+pub fn import_studio_midi(path: &Path) -> Result<Project> {
+    import(path, true)
+}
+
+fn studio_voice(channel: u8, program: u8) -> SynthPatch {
+    let id = if channel == 9 {
+        if program == 40 {
+            "studio.brushed"
+        } else {
+            "studio.kit"
+        }
+    } else {
+        match program {
+            1 => "studio.upright",
+            0 | 2..=3 => "studio.felt",
+            4..=5 => "studio.tine",
+            6..=7 => "studio.pluck",
+            8..=15 | 112..=119 => "studio.glass",
+            16..=23 => "studio.organ",
+            24 | 31 | 104..=111 => "studio.nylon",
+            25..=27 => "studio.steel",
+            28 => "studio.mute",
+            29..=30 => "studio.bridge",
+            32..=33 | 35 => "studio.finger",
+            34 => "studio.bass-pick",
+            36..=39 => "studio.bass-snap",
+            42..=43 => "studio.cello",
+            45 => "studio.pizz",
+            46 => "studio.pluck",
+            40..=51 => "studio.bow",
+            52..=55 => "studio.choir",
+            56..=63 => "studio.brass",
+            64..=79 => "studio.reed",
+            80..=87 => "studio.solo",
+            88..=95 => "studio.hush",
+            96..=103 | 120..=127 => "studio.grain",
+            _ => "studio.poly",
+        }
+    };
+    sound_preset(id).expect("Studio MIDI voice").patch
+}
+
+fn import(path: &Path, studio: bool) -> Result<Project> {
     let mut bytes = vec![];
     File::open(path)?
         .take(4 * 1024 * 1024 + 1)
@@ -282,6 +332,14 @@ pub fn import_midi(path: &Path) -> Result<Project> {
                     _ => Instrument::Keys,
                 }
             };
+            let (instrument, patch) = if studio {
+                (
+                    Instrument::Synth,
+                    studio_voice(channel, programs.get(&channel).copied().unwrap_or(0)),
+                )
+            } else {
+                (instrument, SynthPatch::default())
+            };
             project.tracks.push(Track {
                 id: new_id(),
                 name: if count > 1 {
@@ -307,7 +365,7 @@ pub fn import_midi(path: &Path) -> Result<Project> {
                 pan: 0.0,
                 mute: false,
                 solo: false,
-                patch: SynthPatch::default(),
+                patch,
                 clips: vec![Clip {
                     id: new_id(),
                     name: "Imported phrase".into(),

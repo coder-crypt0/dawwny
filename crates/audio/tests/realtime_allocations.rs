@@ -95,3 +95,31 @@ fn sample_notes_seeking_and_live_control_neither_allocate_nor_free() {
     TRACK.with(|t| t.set(false));
     assert_eq!(COUNT.with(Cell::get), 0);
 }
+
+#[test]
+fn studio_strikes_chords_chokes_and_seeks_keep_the_audio_thread_allocation_free() {
+    for info in dawwny_core::studio_catalog() {
+        let p = dawwny_core::audition_project(info);
+        let mut r = dawwny_audio::Renderer::new(dawwny_audio::compile(&p, 48000).unwrap());
+        COUNT.with(|c| c.set(0));
+        TRACK.with(|t| t.set(true));
+        for _ in 0..4096 {
+            std::hint::black_box(r.next_frame());
+        }
+        r.seek_beats(3.0);
+        for pitch in [info.audition_pitch, 46, 42] {
+            r.live_event(dawwny_audio::LiveEvent::NoteOn {
+                channel: 1,
+                pitch,
+                velocity: 0.85,
+            });
+            for _ in 0..512 {
+                std::hint::black_box(r.next_live_frame());
+            }
+        }
+        r.live_event(dawwny_audio::LiveEvent::AllOff);
+        r.rewind();
+        TRACK.with(|t| t.set(false));
+        assert_eq!(COUNT.with(Cell::get), 0, "{}", info.id);
+    }
+}

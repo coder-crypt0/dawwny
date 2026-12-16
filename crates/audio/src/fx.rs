@@ -212,7 +212,13 @@ impl Chorus {
             let delay = self.rate
                 * (0.012 + 0.006 * self.depth * (TAU * self.phase + ch as f32 * PI * 0.5).sin());
             let position = (self.cursor as f32 - delay).rem_euclid(self.data.len() as f32);
-            let index = position.floor() as usize;
+            // A negative offset less than half an ULP can round up to
+            // the end of the ring instead of landing just below it.
+            let index = if position >= self.data.len() as f32 {
+                0
+            } else {
+                position as usize
+            };
             let fraction = position.fract();
             *y = self.data[index][ch] * (1.0 - fraction)
                 + self.data[(index + 1) % self.data.len()][ch] * fraction;

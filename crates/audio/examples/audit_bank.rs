@@ -6,8 +6,18 @@ use std::{collections::HashMap, io::Write};
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let full = args.iter().any(|a| a == "--full");
+    let studio = args.iter().any(|a| a == "--studio");
+    let bank = if studio {
+        studio_catalog()
+    } else {
+        sound_catalog()
+    };
     let rate = if full { 48000 } else { 16000 };
-    let file = if full {
+    let file = if studio && full {
+        "artifacts/studio-audit-48k.csv"
+    } else if studio {
+        "artifacts/studio-audit-16k.csv"
+    } else if full {
         "artifacts/bank-audit-48k.csv"
     } else {
         "artifacts/bank-audit-16k.csv"
@@ -23,7 +33,7 @@ fn main() -> Result<()> {
     let mut lowest_rms = f64::INFINITY;
     let mut max_dc = 0.0_f64;
     let start = std::time::Instant::now();
-    for (index, info) in sound_catalog().iter().enumerate() {
+    for (index, info) in bank.iter().enumerate() {
         let preset = sound_preset(&info.id).unwrap();
         let project = Project {
             tempo: 120.0,
@@ -109,13 +119,13 @@ fn main() -> Result<()> {
             info.id, info.category, info.audition_pitch
         )?;
         if (index + 1) % 128 == 0 {
-            eprintln!("audited {}/{}", index + 1, sound_catalog().len());
+            eprintln!("audited {}/{}", index + 1, bank.len());
         }
     }
     output.flush()?;
     println!(
         "PASS {} presets at {} Hz; highest peak={:.6}, lowest RMS={:.6}, max DC={:.6}; elapsed={:.2}s; {}",
-        sound_catalog().len(),
+        bank.len(),
         rate,
         worst_peak,
         lowest_rms,

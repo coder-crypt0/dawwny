@@ -1,9 +1,9 @@
 use dawwny_core::{
-    Effect, EffectSlot, FilterMode, Instrument, Oscillator, SynthPatch, Track, Waveform,
+    Effect, EffectSlot, FilterMode, Instrument, Oscillator, SynthPatch, Track, VoiceModel, Waveform,
 };
 use eframe::egui::{self, Pos2, Stroke, Vec2};
 
-use crate::design::{ACCENT, MUTED, mix_toggle};
+use crate::design::{mix_toggle, palette};
 fn slider(ui: &mut egui::Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, name: &str) {
     ui.add(egui::Slider::new(value, range).text(name));
 }
@@ -16,13 +16,18 @@ fn logarithmic(
     ui.add(egui::Slider::new(value, range).logarithmic(true).text(name));
 }
 fn caption(ui: &mut egui::Ui, label: &str) {
-    ui.label(egui::RichText::new(label).small().color(MUTED));
+    ui.label(
+        egui::RichText::new(label)
+            .small()
+            .color(palette(ui.ctx()).muted),
+    );
 }
 fn wave_name(w: Waveform) -> &'static str {
     match w {
         Waveform::Sine => "Sine",
         Waveform::Triangle => "Triangle",
         Waveform::Saw => "Saw",
+        Waveform::Supersaw => "Supersaw",
         Waveform::Pulse => "Pulse",
     }
 }
@@ -40,38 +45,24 @@ pub fn show(ui: &mut egui::Ui, track: &mut Track, bank: Option<&dawwny_audio::Sa
                     "INSTRUMENT"
                 })
                 .size(23.0)
-                .color(ACCENT),
+                .color(palette(ui.ctx()).accent),
             );
-            egui::ComboBox::from_id_salt("instrument")
-                .selected_text(crate::views::instrument_name(track.instrument))
-                .show_ui(ui, |ui| {
-                    for i in [
-                        Instrument::Synth,
-                        Instrument::Keys,
-                        Instrument::Pad,
-                        Instrument::Bass,
-                        Instrument::Lead,
-                        Instrument::Drums,
-                    ] {
-                        ui.selectable_value(
-                            &mut track.instrument,
-                            i,
-                            crate::views::instrument_name(i),
-                        );
-                    }
-                });
             ui.add(egui::TextEdit::singleline(&mut track.name).desired_width(135.0));
             egui::ComboBox::from_id_salt("presets")
-                .selected_text("Signatures…")
+                .selected_text("Studio presets")
                 .show_ui(ui, |ui| {
-                    for p in dawwny_core::sound_presets() {
-                        if ui.button(&p.name).on_hover_text(&p.description).clicked() {
+                    for info in dawwny_core::studio_catalog() {
+                        if ui.button(&info.name).on_hover_text(&info.description).clicked()
+                            && let Some(p) = dawwny_core::sound_preset(&info.id) {
                             track.instrument = Instrument::Synth;
                             track.patch = p.patch;
                             ui.close();
                         }
                     }
                 });
+            if ui.button("Samples…").on_hover_text("Browse recorded instruments in a local SoundFont").clicked() {
+                open_samples = true;
+            }
             if ui
                 .button("Copy patch")
                 .on_hover_text(
@@ -134,17 +125,41 @@ fn oscillators(ui: &mut egui::Ui, track: &mut Track) {
         caption(ui, "BUILT-IN VOICE");
         ui.label(crate::views::instrument_name(track.instrument));
         ui.label("Use Dawn for editable oscillators, tuning, noise and modulation. Effects work on every instrument.");
-        if ui.button("Switch to Dawn").clicked() {
+        if let Some(preset) = dawwny_core::starter_preset(track.instrument)
+            && ui.button(format!("Switch to {}", preset.name)).clicked()
+        {
             track.instrument = Instrument::Synth;
+            track.patch = preset.patch;
         }
         return;
     }
     ui.push_id("osc1", |ui| {
-        oscillator(ui, "OSCILLATOR 01", &mut track.patch.synth.osc1)
+        let synth = &mut track.patch.synth;
+        caption(ui, "SOURCE 01");
+        egui::ComboBox::from_id_salt("voice_model")
+            .width(155.0)
+            .selected_text(synth.model.map_or("Oscillator", VoiceModel::name))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut synth.model, None, "Oscillator");
+                for model in VoiceModel::ALL {
+                    ui.selectable_value(&mut synth.model, Some(model), model.name());
+                }
+            });
+        if let Some(model) = synth.model {
+            if model.is_kit() {
+                caption(ui, "36 kick · 38 snare · 42 closed hat · 46 open");
+                slider(ui, &mut synth.osc1.level, 0.0..=1.0, "Level");
+            } else {
+                tuning(ui, &mut synth.osc1);
+            }
+        } else {
+            oscillator(ui, &mut synth.osc1);
+        }
     });
     ui.add_space(8.0);
     ui.push_id("osc2", |ui| {
-        oscillator(ui, "OSCILLATOR 02", &mut track.patch.synth.osc2)
+        caption(ui, "OSCILLATOR 02");
+        oscillator(ui, &mut track.patch.synth.osc2)
     });
     slider(
         ui,
@@ -154,8 +169,7 @@ fn oscillators(ui: &mut egui::Ui, track: &mut Track) {
     );
     slider(ui, &mut track.patch.synth.noise_level, 0.0..=1.0, "Noise");
 }
-fn oscillator(ui: &mut egui::Ui, name: &str, oscillator: &mut Oscillator) {
-    caption(ui, name);
+fn oscillator(ui: &mut egui::Ui, oscillator: &mut Oscillator) {
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("waveform")
             .width(90.0)
@@ -165,6 +179,7 @@ fn oscillator(ui: &mut egui::Ui, name: &str, oscillator: &mut Oscillator) {
                     Waveform::Sine,
                     Waveform::Triangle,
                     Waveform::Saw,
+                    Waveform::Supersaw,
                     Waveform::Pulse,
                 ] {
                     ui.selectable_value(&mut oscillator.waveform, w, wave_name(w));
@@ -178,6 +193,11 @@ fn oscillator(ui: &mut egui::Ui, name: &str, oscillator: &mut Oscillator) {
                     Waveform::Sine => (std::f32::consts::TAU * p).sin(),
                     Waveform::Triangle => 1.0 - 4.0 * (p - 0.5).abs(),
                     Waveform::Saw => 2.0 * p - 1.0,
+                    Waveform::Supersaw => {
+                        (2.0 * p - 1.0) * 0.60
+                            + (2.0 * (p + 0.21).fract() - 1.0) * 0.20
+                            + (2.0 * (p + 0.77).fract() - 1.0) * 0.20
+                    }
                     Waveform::Pulse => {
                         if p < oscillator.pulse_width {
                             1.0
@@ -189,9 +209,17 @@ fn oscillator(ui: &mut egui::Ui, name: &str, oscillator: &mut Oscillator) {
                 Pos2::new(r.left() + p * r.width(), r.center().y - y * 10.0)
             })
             .collect();
-        ui.painter()
-            .add(egui::Shape::line(points, Stroke::new(1.3_f32, ACCENT)));
+        ui.painter().add(egui::Shape::line(
+            points,
+            Stroke::new(1.3_f32, palette(ui.ctx()).accent),
+        ));
     });
+    tuning(ui, oscillator);
+    if oscillator.waveform == Waveform::Pulse {
+        slider(ui, &mut oscillator.pulse_width, 0.05..=0.95, "Pulse width");
+    }
+}
+fn tuning(ui: &mut egui::Ui, oscillator: &mut Oscillator) {
     slider(ui, &mut oscillator.level, 0.0..=1.0, "Level");
     ui.horizontal(|ui| {
         ui.add(
@@ -206,9 +234,6 @@ fn oscillator(ui: &mut egui::Ui, name: &str, oscillator: &mut Oscillator) {
                 .suffix(" ct"),
         );
     });
-    if oscillator.waveform == Waveform::Pulse {
-        slider(ui, &mut oscillator.pulse_width, 0.05..=0.95, "Pulse width");
-    }
 }
 fn envelope_filter(ui: &mut egui::Ui, track: &mut Track) {
     let p = &mut track.patch;
@@ -232,7 +257,7 @@ fn envelope_filter(ui: &mut egui::Ui, track: &mut Track) {
             point(p.attack + p.decay + 0.5, p.sustain),
             point(duration, 0.0),
         ],
-        Stroke::new(1.5_f32, ACCENT),
+        Stroke::new(1.5_f32, palette(ui.ctx()).accent),
     ));
     logarithmic(ui, &mut p.attack, 0.001..=5.0, "Attack / s");
     logarithmic(ui, &mut p.decay, 0.001..=5.0, "Decay / s");
@@ -259,6 +284,14 @@ fn envelope_filter(ui: &mut egui::Ui, track: &mut Track) {
             });
         slider(ui, &mut p.synth.resonance, 0.0..=0.9, "Resonance");
         slider(ui, &mut p.synth.filter_env, -4.0..=4.0, "Envelope / oct");
+        slider(ui, &mut p.synth.key_tracking, 0.0..=1.0, "Key tracking");
+        slider(
+            ui,
+            &mut p.synth.velocity_filter,
+            0.0..=4.0,
+            "Velocity / oct",
+        );
+        slider(ui, &mut p.synth.strike, 0.0..=4.0, "Strike / oct");
     }
 }
 fn modulation_mix(ui: &mut egui::Ui, track: &mut Track) {
@@ -382,7 +415,7 @@ fn rack(ui: &mut egui::Ui, p: &mut SynthPatch) {
                     .on_hover_text("Bypass this effect");
                 ui.label(
                     egui::RichText::new(format!("{:02}  {}", index + 1, effect_name(&slot.effect)))
-                        .color(ACCENT)
+                        .color(palette(ui.ctx()).accent)
                         .strong(),
                 );
                 if ui

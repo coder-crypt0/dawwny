@@ -16,7 +16,7 @@ selected when the process starts. SF2 inspection accepts an explicitly provided 
 
 ## Tools
 
-- `list_sounds` searches the 2,310-entry Dawn catalog across 12 categories. Results contain lightweight preset metadata; optionally pass `query`, `category`, `offset`, and `limit` (1–100). The response includes `total`, the current `offset`, and `next_offset` when another page exists. The catalog comprises 72 families × 32 generated variations plus six signature presets; this is a recipe count, not a claim that every patch was professionally auditioned.
+- **list_sounds** searches the 38 Studio instruments across 12 categories. Supply optional query, category, offset, and limit (1–100). A response includes total, offset, and next_offset. Search by role, family or tag: piano, nylon, bass, supersaw, kit. Older signature and factory IDs remain valid with **get_sound** and **apply_sound_preset**, but no longer fill the search results.
 - `get_sound` takes a stable `preset_id` returned by `list_sounds` and returns the complete editable patch. Use the preset tool or update a track to load it. [Sound workflow](sound-design.md).
 - `list_sample_presets` inspects actual preset metadata in a supplied local SF2 bank, with search and pagination. Use `set_sample_instrument` through `apply_commands` to choose a valid bank/program. [Sample workflow](sample-instruments.md).
 - `read_project` returns the complete project document and its revision.

@@ -3,7 +3,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 mod commands;
 mod factory;
-pub use factory::{SOUND_CATEGORIES, SoundInfo, sound_catalog, sound_preset};
+pub use factory::{
+    SOUND_CATEGORIES, SoundInfo, audition_project, sound_catalog, sound_preset, starter_preset,
+    studio_catalog, studio_project,
+};
 mod demo;
 mod midi;
 mod paths;
@@ -12,10 +15,11 @@ mod storage;
 mod validation;
 pub use commands::apply_commands;
 pub use demo::demo_project;
-pub use midi::{export_midi, import_midi};
+pub use midi::{export_midi, import_midi, import_studio_midi};
 pub use paths::default_data_directory;
 pub use sound::{
-    CustomSynth, Effect, EffectSlot, FilterMode, Oscillator, SoundPreset, Waveform, sound_presets,
+    CustomSynth, Effect, EffectSlot, FilterMode, Oscillator, SoundPreset, VoiceModel, Waveform,
+    sound_presets,
 };
 pub use storage::{SessionStore, load_project, new_id, save_project};
 pub use validation::validate;

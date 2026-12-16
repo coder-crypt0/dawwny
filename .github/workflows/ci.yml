@@ -17,4 +17,12 @@ jobs:
       - run: python scripts/smoke-mcp.py
       - run: python scripts/smoke-mcp.py --binary target/release/dawwny.exe --mode studio
       - run: python scripts/package-windows.py
+      - name: Keep the verified standalone Windows build
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dawwny-windows-x64
+          path: artifacts/windows-x64/dawwny.exe
+          if-no-files-found: error
+          retention-days: 7
 
