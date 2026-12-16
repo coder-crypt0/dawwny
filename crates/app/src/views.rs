@@ -23,7 +23,7 @@ pub fn theme(ctx: &egui::Context) {
         style.visuals.widgets.hovered.weak_bg_fill = colors.hover;
         style.visuals.widgets.active.weak_bg_fill = colors.selected;
         style.visuals.widgets.open.weak_bg_fill = colors.selected;
-        style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, colors.muted);
+        style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, colors.muted);
         style.visuals.hyperlink_color = colors.accent;
         style.visuals.warn_fg_color = colors.cycle;
         style.visuals.error_fg_color = colors.error;
@@ -52,7 +52,7 @@ pub fn theme(ctx: &egui::Context) {
             widget.corner_radius = egui::CornerRadius::same(CONTROL_RADIUS);
             widget.bg_stroke = Stroke::NONE;
         }
-        style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, colors.line);
+        style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, colors.line);
         style.spacing.item_spacing = Vec2::new(8.0, 6.0);
         style.spacing.button_padding = Vec2::new(11.0, 6.0);
         style.visuals.slider_trailing_fill = true;
@@ -250,7 +250,7 @@ impl Studio {
                                 vec![point + Vec2::new(-4.0, -2.0 * direction),
                                      point + Vec2::new(0.0, 2.0 * direction),
                                      point + Vec2::new(4.0, -2.0 * direction)],
-                                Stroke::new(1.5, colors.muted),
+                                Stroke::new(1.5_f32, colors.muted),
                             ));
                         },
                     );

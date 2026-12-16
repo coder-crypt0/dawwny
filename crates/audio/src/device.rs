@@ -11,6 +11,8 @@ use std::sync::{
 #[derive(Default)]
 struct Telemetry {
     playing: AtomicBool,
+    silent: AtomicBool,
+    completed_blocks: AtomicU64,
     beat: AtomicU64,
     peak: AtomicU32,
     looped: AtomicBool,
@@ -42,6 +44,42 @@ pub struct RecordedEvent {
     pub event: LiveEvent,
 }
 
+// Bridge playback discontinuities without moving the musical position, running
+// a second renderer, or touching the offline mix. Keep the last output sample
+// continuous, then blend into the new signal (or silence) over four ms.
+struct OutputBridge {
+    last: [f32; 2],
+    from: [f32; 2],
+    span: u32,
+    left: u32,
+}
+impl OutputBridge {
+    fn new(rate: u32) -> Self {
+        Self {
+            last: [0.0; 2],
+            from: [0.0; 2],
+            span: (rate / 250).max(1),
+            left: 0,
+        }
+    }
+    fn splice(&mut self) {
+        self.from = self.last;
+        self.left = self.span;
+    }
+    fn process(&mut self, mut current: [f32; 2]) -> [f32; 2] {
+        if self.left > 0 {
+            let x = 1.0 - self.left as f32 / self.span as f32;
+            let blend = x * x * (3.0 - 2.0 * x);
+            for (sample, before) in current.iter_mut().zip(self.from) {
+                *sample = before + (*sample - before) * blend;
+            }
+            self.left -= 1;
+        }
+        self.last = current;
+        current
+    }
+}
+
 struct Runtime {
     arrangement: Box<Renderer>,
     monitor: Box<Renderer>,
@@ -55,6 +93,8 @@ struct Runtime {
     recording: bool,
     recorded: Producer<RecordedEvent>,
     metronome: crate::metronome::Metronome,
+    output: OutputBridge,
+    was_playing: bool,
 }
 impl Runtime {
     fn begin_block(&mut self) {
@@ -74,6 +114,7 @@ impl Runtime {
                     if preserve {
                         renderer.seek_beats(self.arrangement.position_beats());
                     }
+                    self.output.splice();
                     let old = std::mem::replace(&mut self.arrangement, renderer);
                     self.metronome.set_tempo(self.arrangement.tempo());
                     self.update_cycle_frames();
@@ -81,6 +122,7 @@ impl Runtime {
                     let _ = self.retired.push(old);
                 }
                 Command::Monitor(renderer) => {
+                    self.output.splice();
                     let old = std::mem::replace(&mut self.monitor, renderer);
                     let _ = self.retired.push(old);
                     self.tail = 0;
@@ -130,6 +172,9 @@ impl Runtime {
         }
     }
     fn capture(&mut self, event: LiveEvent) {
+        if matches!(event, LiveEvent::AllOff) {
+            self.output.splice();
+        }
         if self.recording
             && self.state.recording.load(Ordering::Acquire)
             && self
@@ -153,13 +198,22 @@ impl Runtime {
     }
     fn next_frame(&mut self) -> [f32; 2] {
         let mut stereo = [0.0; 2];
-        if self.state.playing.load(Ordering::Relaxed) {
+        let playing = self.state.playing.load(Ordering::Acquire);
+        if playing != self.was_playing {
+            // Initial playback already fades in through the renderer.
+            if !playing || self.arrangement.frame() != 0 {
+                self.output.splice();
+            }
+            self.was_playing = playing;
+        }
+        if playing {
             if self.state.looped.load(Ordering::Relaxed)
                 && self.arrangement.frame()
                     >= self
                         .cycle_frames
                         .map_or(self.arrangement.song_frames(), |(_, end)| end)
             {
+                self.output.splice();
                 if let Some(range) = self.cycle {
                     self.arrangement.seek_beats(range.start);
                 } else {
@@ -190,9 +244,17 @@ impl Runtime {
                 stereo[i] = (stereo[i] + live[i]).clamp(-0.95, 0.95);
             }
         }
-        stereo
+        self.output.process(stereo)
     }
     fn publish(&self, peak: f32) {
+        self.state.silent.store(
+            !self.was_playing
+                && self.tail == 0
+                && self.output.left == 0
+                && self.output.last == [0.0; 2],
+            Ordering::Relaxed,
+        );
+        self.state.completed_blocks.fetch_add(1, Ordering::Release);
         self.state.beat.store(
             self.arrangement.position_beats().to_bits(),
             Ordering::Relaxed,
@@ -226,6 +288,7 @@ pub struct AudioEngine {
     midi_name: Option<String>,
     project: Option<Project>,
     selected: usize,
+    paused_at_block: Option<u64>,
     rate: u32,
     name: String,
 }
@@ -250,6 +313,7 @@ impl AudioEngine {
             midi_name: None,
             project: None,
             selected: usize::MAX,
+            paused_at_block: None,
             rate: config.sample_rate().0,
             name: device
                 .name()
@@ -295,9 +359,17 @@ impl AudioEngine {
         Ok(Box::new(Renderer::new(compile(&preview, rate)?)))
     }
     pub fn update_project(&mut self, project: &Project, selected: usize) -> Result<()> {
+        self.prepare_project(project, selected, true)
+    }
+    fn prepare_project(
+        &mut self,
+        project: &Project,
+        selected: usize,
+        preserve: bool,
+    ) -> Result<()> {
         dawwny_core::validate(project)?;
         self.collect_retired();
-        if self.project.as_ref() == Some(project) && self.selected == selected {
+        if preserve && self.project.as_ref() == Some(project) && self.selected == selected {
             return Ok(());
         }
         if self.stream.is_none() {
@@ -334,6 +406,8 @@ impl AudioEngine {
                     .context("Restart the studio to reconnect audio")?,
                 state: self.state.clone(),
                 tail: 0,
+                output: OutputBridge::new(self.rate),
+                was_playing: false,
                 metronome: crate::metronome::Metronome::new(
                     self.rate,
                     project.tempo,
@@ -353,7 +427,7 @@ impl AudioEngine {
             self.retired = Some(consumer);
         } else {
             let previous = self.project.as_ref().context("Missing audio project")?;
-            let same_structure = audio_structure_equal(previous, project);
+            let same_structure = preserve && audio_structure_equal(previous, project);
             let cycle_changed = previous.cycle != project.cycle;
             let metronome_changed = previous.metronome != project.metronome
                 || previous.master_gain != project.master_gain;
@@ -384,10 +458,7 @@ impl AudioEngine {
                 self.send(Command::Metronome(project.metronome, project.master_gain))?;
             }
             if let Some(renderer) = arrangement {
-                self.send(Command::Replace {
-                    renderer,
-                    preserve: true,
-                })?;
+                self.send(Command::Replace { renderer, preserve })?;
             } else {
                 self.send(Command::Mix(MixSnapshot::new(project)))?;
             }
@@ -416,11 +487,35 @@ impl AudioEngine {
         } else if self.position_beats() >= project.length_bars as f64 * 4.0 {
             self.seek_beats(0.0)?;
         }
+        self.paused_at_block = None;
+        self.state.playing.store(true, Ordering::Release);
+        Ok(())
+    }
+    /// Replace a separate audition graph in one swap, starting at beat zero.
+    pub fn play_audition(&mut self, phrase: &Project) -> Result<()> {
+        self.prepare_project(phrase, 0, false)?;
+        self.set_looped(false);
+        self.paused_at_block = None;
         self.state.playing.store(true, Ordering::Release);
         Ok(())
     }
     pub fn pause(&mut self) {
-        self.state.playing.store(false, Ordering::Release);
+        if self.state.playing.swap(false, Ordering::AcqRel) {
+            self.paused_at_block = Some(self.state.completed_blocks.load(Ordering::Acquire));
+        }
+    }
+    /// A stopped audition can release its device only after the callback's
+    /// fade is done. Two completed blocks exclude any in-flight callback.
+    pub fn output_is_quiet(&self) -> bool {
+        if self.stream.is_none() {
+            return true;
+        }
+        let blocks = self.state.completed_blocks.load(Ordering::Acquire);
+        !self.is_playing()
+            && self
+                .paused_at_block
+                .is_none_or(|stamp| blocks.wrapping_sub(stamp) >= 2)
+            && self.state.silent.load(Ordering::Relaxed)
     }
     pub fn stop(&mut self) -> Result<()> {
         self.pause();
@@ -687,6 +782,8 @@ mod tests {
                 midi,
                 state: Arc::default(),
                 tail: 0,
+                output: OutputBridge::new(16_000),
+                was_playing: false,
                 cycle: None,
                 cycle_frames: None,
                 recording: false,
@@ -854,6 +951,9 @@ mod tests {
         }
         let position = runtime.arrangement.frame();
         runtime.state.playing.store(false, Ordering::Relaxed);
+        for _ in 0..runtime.output.span {
+            runtime.next_frame();
+        }
         for _ in 0..1000 {
             assert_eq!(runtime.next_frame(), [0.0; 2]);
         }
@@ -939,6 +1039,71 @@ mod tests {
             runtime.arrangement.frame(),
             (8.0_f64 * 16000.0 * 60.0 / 92.0).round() as u64 + 16000
         );
+    }
+
+    #[test]
+    fn playback_pause_swap_and_loop_keep_boundary_samples_continuous() {
+        let (mut rt, mut commands, _retired) = runtime();
+        let peak = |rt: &mut Runtime| {
+            (0..8_000)
+                .map(|_| rt.next_frame())
+                .find(|frame| frame[0].abs() > 0.05)
+                .expect("fixture must reach a non-zero waveform")
+        };
+        let adjacent = |last: [f32; 2], first: [f32; 2]| {
+            assert!(
+                (last[0] - first[0]).abs() < 0.002 && (last[1] - first[1]).abs() < 0.002,
+                "discontinuity: {last:?} -> {first:?}"
+            );
+        };
+        rt.state.playing.store(true, Ordering::Relaxed);
+        let last = peak(&mut rt);
+        let pos = rt.arrangement.frame();
+        rt.state.playing.store(false, Ordering::Relaxed);
+        adjacent(last, rt.next_frame());
+        rt.publish(0.0);
+        assert!(!rt.state.silent.load(Ordering::Relaxed));
+        for _ in 0..300 {
+            rt.next_frame();
+        }
+        assert_eq!(rt.next_frame(), [0.0, 0.0]);
+        rt.publish(0.0);
+        assert!(rt.state.silent.load(Ordering::Relaxed));
+        assert_eq!(rt.arrangement.frame(), pos);
+
+        rt.state.playing.store(true, Ordering::Relaxed);
+        adjacent([0.0, 0.0], rt.next_frame());
+        let last = peak(&mut rt);
+        let p = dawwny_core::studio_project();
+        let next = Box::new(Renderer::new(compile(&p, 16_000).unwrap()));
+        commands
+            .push(Command::Replace {
+                renderer: next,
+                preserve: false,
+            })
+            .ok()
+            .unwrap();
+        COUNT.with(|c| c.set(0));
+        TRACK.with(|t| t.set(true));
+        rt.begin_block();
+        let first = rt.next_frame();
+        for _ in 0..400 {
+            std::hint::black_box(rt.next_frame());
+        }
+        TRACK.with(|t| t.set(false));
+        assert_eq!(COUNT.with(Cell::get), 0);
+        adjacent(last, first);
+
+        let range = CycleRange {
+            start: 0.0,
+            end: rt.arrangement.position_beats(),
+        };
+        let last = peak(&mut rt);
+        rt.state.looped.store(true, Ordering::Relaxed);
+        commands.push(Command::Cycle(Some(range))).ok().unwrap();
+        rt.begin_block();
+        adjacent(last, rt.next_frame());
+        assert_eq!(rt.arrangement.frame(), 1);
     }
     #[test]
     fn midi_decodes_release_sustain_and_rejects_malformed_messages() {

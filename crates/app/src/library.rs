@@ -174,17 +174,13 @@ impl Studio {
         }
         self.samples.clear_preview();
         let result = (|| -> anyhow::Result<()> {
-            let mut preview = if let Some(mut engine) = self.preview.take() {
-                engine.pause();
-                engine.collect_retired();
-                engine.update_project(phrase, 0)?;
-                engine.seek_beats(0.0)?;
-                engine
+            if let Some(preview) = &mut self.preview {
+                preview.play_audition(phrase)?;
             } else {
-                dawwny_audio::AudioEngine::new()?
-            };
-            preview.play(phrase, false)?;
-            self.preview = Some(preview);
+                let mut preview = dawwny_audio::AudioEngine::new()?;
+                preview.play_audition(phrase)?;
+                self.preview = Some(preview);
+            }
             Ok(())
         })();
         if let Err(e) = result {
@@ -196,7 +192,7 @@ impl Studio {
 
     pub fn stop_preview(&mut self) {
         self.samples.clear_preview();
-        if let Some(mut preview) = self.preview.take() {
+        if let Some(preview) = &mut self.preview {
             preview.pause();
         }
     }
@@ -209,19 +205,27 @@ impl Studio {
                 self.show_library
             };
             if preview.device_failed() {
-                self.stop_preview();
+                self.preview = None;
+                self.samples.clear_preview();
                 self.fail("The preview output device stopped.".into());
-            } else if !visible
-                || self.recording()
-                || !preview.is_playing()
-                || self.samples.tail_finished(
-                    preview.position_beats(),
-                    preview.peak(),
-                    std::time::Instant::now(),
-                )
-            {
-                self.stop_preview();
+            } else if !preview.is_playing() {
+                if preview.output_is_quiet() {
+                    self.preview = None;
+                    self.samples.clear_preview();
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+                }
             } else {
+                if !visible
+                    || self.recording()
+                    || self.samples.tail_finished(
+                        preview.position_beats(),
+                        preview.peak(),
+                        std::time::Instant::now(),
+                    )
+                {
+                    self.stop_preview();
+                }
                 ctx.request_repaint_after(std::time::Duration::from_millis(33));
             }
         }
@@ -633,7 +637,7 @@ fn sound_row(ui: &mut egui::Ui, info: &SoundInfo, flags: RowFlags) -> Option<Bro
             painter.rect_stroke(
                 control.rect.shrink(1.0),
                 CONTROL_RADIUS,
-                Stroke::new(1.2, colors.accent),
+                Stroke::new(1.2_f32, colors.accent),
                 StrokeKind::Inside,
             );
         }
@@ -713,7 +717,7 @@ fn sound_row(ui: &mut egui::Ui, info: &SoundInfo, flags: RowFlags) -> Option<Bro
     }
     painter.add(egui::Shape::closed_line(
         points.to_vec(),
-        Stroke::new(1.3, star_ink),
+        Stroke::new(1.3_f32, star_ink),
     ));
     play.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -797,7 +801,7 @@ fn phrase_strip(ui: &mut egui::Ui, phrase: &Project, beat: Option<f64>, compact:
         };
         painter.line_segment(
             [pos2(x, inner.top()), pos2(x, inner.bottom())],
-            Stroke::new(0.7, line),
+            Stroke::new(0.7_f32, line),
         );
     }
     for note in &clip.notes {
@@ -833,7 +837,7 @@ fn phrase_strip(ui: &mut egui::Ui, phrase: &Project, beat: Option<f64>, compact:
         let x = x_for(b);
         painter.line_segment(
             [pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)],
-            Stroke::new(1.3, colors.text),
+            Stroke::new(1.3_f32, colors.text),
         );
     }
     response.on_hover_text(format!(

@@ -270,8 +270,8 @@ pub(super) const ENTRIES: &[Entry] = &[
         69,
         "mallet celesta glass clear",
         "A clear pitch beneath a short, inharmonic shimmer. Let the last note hang.",
-        model(Glass, 0.91, 9700.0, [0.002, 1.23, 0.52, 0.58])
-            .touch(0.22, 1.35, 0.18)
+        model(Glass, 0.91, 5600.0, [0.0033, 1.23, 0.52, 0.58])
+            .touch(0.11, 1.04, 0.07)
             .room(0.43, 1.85, 0.54, 0.16)
     ),
     entry!(
@@ -329,10 +329,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         60,
         "analog poly synth chords bright",
         "Saw and pulse in unison. A quick filter accent gives short chords definition.",
-        synth(Saw, 0.52, 1640.0, [0.007, 0.38, 0.52, 0.24])
-            .layer(Pulse, 0.19, 0, 2.4)
-            .touch(0.61, 1.4, 1.2)
-            .filter(0.63, 0.23)
+        synth(Saw, 0.52, 1565.0, [0.009, 0.38, 0.52, 0.24])
+            .layer(Pulse, 0.17, 0, 2.4)
+            .touch(0.59, 1.32, 0.67)
+            .filter(0.61, 0.19)
             .drift(0.25, 0.27, 0.13)
     ),
     entry!(
@@ -371,11 +371,11 @@ pub(super) const ENTRIES: &[Entry] = &[
         64,
         "synth dancing arpeggio echo",
         "A tuned pulse and sine with a dotted-eighth answer across the stereo field.",
-        synth(Pulse, 0.39, 790.0, [0.002, 0.31, 0.02, 0.15])
-            .width(0.36)
-            .layer(Sine, 0.21, 0, 0.0)
-            .touch(0.83, 1.92, 1.68)
-            .filter(1.04, 0.31)
+        synth(Pulse, 0.30, 980.0, [0.0038, 0.34, 0.028, 0.16])
+            .width(0.43)
+            .layer(Sine, 0.31, 0, 0.0)
+            .touch(0.57, 1.25, 0.85)
+            .filter(0.76, 0.19)
             .tape(0.75, 0.29, 0.2)
     ),
     entry!(
@@ -533,9 +533,9 @@ pub(super) const ENTRIES: &[Entry] = &[
         72,
         "celesta toy chime short mallet",
         "A quick tine and an octave chime, deliberately small and close.",
-        model(Tine, 0.83, 6700.0, [0.0019, 0.36, 0.028, 0.21])
-            .layer(Sine, 0.18, 12, 0.0)
-            .touch(0.46, 1.02, 0.74)
+        model(Tine, 0.84, 2750.0, [0.0057, 0.39, 0.039, 0.22])
+            .layer(Sine, 0.145, 12, 0.0)
+            .touch(0.13, 0.78, 0.21)
             .room(0.22, 0.96, 0.53, 0.12)
     ),
     entry!(
@@ -545,9 +545,9 @@ pub(super) const ENTRIES: &[Entry] = &[
         64,
         "carillon bell echo ambient",
         "A glass strike opens into a slowly decaying stereo answer.",
-        model(Glass, 0.82, 5450.0, [0.007, 1.6, 0.29, 1.25])
-            .layer(Sine, 0.09, 19, 1.955)
-            .touch(0.26, 1.74, 0.33)
+        model(Glass, 0.82, 4030.0, [0.009, 1.6, 0.29, 1.25])
+            .layer(Sine, 0.077, 19, 1.955)
+            .touch(0.19, 1.47, 0.13)
             .tape(1.5, 0.26, 0.15)
             .room(0.79, 3.65, 0.55, 0.21)
     ),
@@ -614,10 +614,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         62,
         "edm pop supersaw stack drop lead unison",
         "Seven saws around a firm centre. A short filter attack softens into the held note.",
-        synth(Supersaw, 0.79, 2440.0, [0.007, 0.33, 0.76, 0.135])
-            .layer(Sine, 0.16, 0, 0.0)
-            .touch(0.43, 1.2, 0.63)
-            .filter(0.45, 0.12)
+        synth(Supersaw, 0.75, 2100.0, [0.011, 0.33, 0.76, 0.135])
+            .layer(Sine, 0.20, 0, 0.0)
+            .touch(0.38, 1.1, 0.38)
+            .filter(0.45, 0.11)
             .drift(0.35, 0.32, 0.145)
             .tape(0.75, 0.23, 0.095)
             .room(0.46, 1.15, 0.53, 0.11)
